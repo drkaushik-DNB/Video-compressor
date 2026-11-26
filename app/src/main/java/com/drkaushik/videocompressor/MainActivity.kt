@@ -266,7 +266,8 @@ class MainActivity : AppCompatActivity() {
         val scale = if (resChoice == 0) 1.0 else minOf(1.0, targetShort.toDouble() / short)
         val w = ((srcW * scale).toInt() / 2 * 2).coerceAtLeast(2)
         val h = ((srcH * scale).toInt() / 2 * 2).coerceAtLeast(2)
-        val fps = when (fpsChoice) { 1 -> 60f; 2 -> 30f; 3 -> 24f; else -> srcFps }.coerceAtMost(srcFps)
+        val wantFps: Float = when (fpsChoice) { 1 -> 60f; 2 -> 30f; 3 -> 24f; else -> srcFps }
+        val fps = minOf(wantFps, srcFps)
         val aBps = if (audioRemove) 0 else when (audioChoice) { 1 -> 96_000; 2 -> 64_000; else -> 128_000 }
         val vBps: Int = if (targetMB > 0 && srcDurSec > 0) {
             (targetMB * 8_000_000.0 / srcDurSec - aBps).toInt().coerceAtLeast(150_000)
