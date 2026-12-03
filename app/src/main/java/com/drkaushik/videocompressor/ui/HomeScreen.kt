@@ -244,7 +244,7 @@ private fun PresetsTab(vm: AppViewModel, s: CompressionSettings, sel: List<Video
     val custom by vm.presets.collectAsState()
     var saveDlg by remember { mutableStateOf(false) }
     SectionTitle("Change Video Quality")
-    val res = mapOf("orig" to "Original size", "1080" to "1080p", "720" to "720p")
+    val res = mapOf("orig" to "Original size", "1080" to "1080p", "720" to "720p", "480" to "480p")
     CompressionSettings.builtIn(Codecs.has("hevc")).forEach { p ->
         val desc = (if (p.rateControl == "size") "${p.targetPercent}% of original size • " else "") + "${res[p.res] ?: p.res} • ${if (p.codec == "hevc") "H.265" else "H.264"}" + (if (p.encoder == "hw") " hardware" else "") + " • AAC ${p.audioKbps}k"
         OptionCard(p.presetName, desc, s.presetName == p.presetName) { vm.applyPreset(p) }
