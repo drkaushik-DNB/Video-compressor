@@ -64,7 +64,10 @@ class ProcessingService : Service() {
 
         fun send(ctx: Context, action: String, jobId: Long = -1) {
             val i = Intent(ctx, ProcessingService::class.java).setAction(action).putExtra("job", jobId)
-            if (action == START) ContextCompat.startForegroundService(ctx, i)
+            if (action == START) {
+                // Started as a normal service while the app is open, then promoted to foreground if Android allows it.
+                try { ctx.startService(i) } catch (e: Exception) { ContextCompat.startForegroundService(ctx, i) }
+            }
             else if (Engine.running.value) ctx.startService(i)
             else if (action == PAUSE) Engine.paused.value = true
         }
