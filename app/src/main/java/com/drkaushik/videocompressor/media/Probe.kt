@@ -151,6 +151,52 @@ object Probe {
             error = if (w > 0 && h > 0) null else "Can't read the video size")
     }
 
+    private val scores = java.util.concurrent.ConcurrentHashMap<String, Float>()
+    fun cachedScore(uri: String): Float? = scores[uri]
+
+    /**
+     * Quick content check (a few seconds): compares frames one second apart at 8 points in the video.
+     * Returns 0 (still slides) .. 1 (lots of motion and detail).
+     */
+    fun analyze(ctx: Context, uri: String, durMs: Long): Float {
+        scores[uri]?.let { return it }
+        val r = MediaMetadataRetriever()
+        var motionSum = 0.0; var detailSum = 0.0; var n = 0
+        try {
+            r.setDataSource(ctx, Uri.parse(uri))
+            val d = if (durMs > 0) durMs else 60_000L
+            for (i in 0 until 8) {
+                val t = (d * (i + 0.5) / 8).toLong().coerceAtMost(maxOf(0L, d - 1500))
+                val a = r.getScaledFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST, 128, 128) ?: continue
+                val b = r.getScaledFrameAtTime((t + 1000) * 1000, MediaMetadataRetriever.OPTION_CLOSEST, 128, 128) ?: continue
+                val ga = gray(a); val gb = gray(b)
+                if (ga.size != gb.size || ga.isEmpty()) continue
+                var diff = 0.0
+                for (k in ga.indices) diff += kotlin.math.abs(ga[k] - gb[k])
+                motionSum += diff / ga.size / 255.0
+                var grad = 0.0; val w = a.width
+                for (k in 1 until ga.size) if (k % w != 0) grad += kotlin.math.abs(ga[k] - ga[k - 1])
+                detailSum += grad / ga.size / 255.0
+                n++
+            }
+        } catch (_: Exception) {
+        } finally { try { r.release() } catch (_: Exception) {} }
+        val score = if (n == 0) 0.35f else {
+            val motion = (motionSum / n / 0.06).coerceIn(0.0, 1.0)
+            val detail = (detailSum / n / 0.15).coerceIn(0.0, 1.0)
+            (0.7 * motion + 0.3 * detail).toFloat()
+        }
+        scores[uri] = score
+        return score
+    }
+
+    private fun gray(b: Bitmap): IntArray {
+        val px = IntArray(b.width * b.height)
+        b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+        for (i in px.indices) { val c = px[i]; px[i] = (((c shr 16) and 255) * 3 + ((c shr 8) and 255) * 6 + (c and 255)) / 10 }
+        return px
+    }
+
     private val thumbs = LruCache<String, Bitmap>(120)
     fun thumbnail(ctx: Context, uri: String): Bitmap? {
         thumbs.get(uri)?.let { return it }

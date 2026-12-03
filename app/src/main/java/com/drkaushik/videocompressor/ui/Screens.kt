@@ -315,6 +315,7 @@ fun HistoryScreen(vm: AppViewModel) {
                         if (j.outUri != null) {
                             TextButton(onClick = { playUri(vm, Uri.parse(j.outUri)) }) { Icon(Icons.Outlined.PlayArrow, null); Text("Play") }
                             TextButton(onClick = { shareUri(vm, Uri.parse(j.outUri)) }) { Icon(Icons.Outlined.Share, null); Text("Share") }
+                            TextButton(onClick = { vm.openCompare(CompareItem(Uri.parse(j.uri), Uri.parse(j.outUri), j.durMs, j.name), Screen.HISTORY) }) { Text("Compare") }
                             TextButton(onClick = { vm.deleteOutput(j) }) { Icon(Icons.Outlined.Delete, null); Text("Delete copy") }
                         }
                         if (j.status == Status.FAILED || j.status == Status.CANCELLED) TextButton(onClick = { vm.retry(j.id) }) { Icon(Icons.Outlined.Refresh, null); Text("Retry") }
@@ -392,6 +393,12 @@ fun SettingsScreen(vm: AppViewModel) {
                 SwitchRow("Only while charging", null, p.requireCharging) { vm.setPrefs(p.copy(requireCharging = it)) }
                 Divider()
                 SwitchRow("Heat protection", "Wait when the phone gets too hot", p.thermal) { vm.setPrefs(p.copy(thermal = it)) }
+                Divider()
+                SwitchRow("Use B-frames", when (com.drkaushik.videocompressor.media.Exporter.bFramesSupported) {
+                    true -> "Smaller files at the same speed. Turned off automatically for a video if the encoder refuses."
+                    false -> "Not available in this phone's video engine – has no effect"
+                    null -> "Smaller files at the same speed, if the encoder supports it (checked on the first video)"
+                }, p.bFrames) { vm.setPrefs(p.copy(bFrames = it)) }
             }
 
             GroupTitle("Display options")

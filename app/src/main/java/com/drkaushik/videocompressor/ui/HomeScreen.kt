@@ -80,6 +80,8 @@ fun HomeScreen(vm: AppViewModel) {
     val running by Engine.running.collectAsState()
     val jobs by vm.jobs.collectAsState()
     val sel = videos.filter { it.ok && it.uri !in unchecked }
+    val scores by vm.scores.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(s.rateControl, sel.size) { vm.analyzeIfNeeded() }
 
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { vm.addUris(it) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { vm.addUris(it) }
@@ -113,7 +115,8 @@ fun HomeScreen(vm: AppViewModel) {
                     color = Mute, fontSize = 13.sp, modifier = Modifier.padding(8.dp)
                 )
             } else {
-                EstimateCard(videos, sel, s, prefs.showBitrate)
+                EstimateCard(videos, sel, s, prefs.showBitrate, scores)
+                if (vm.analyzing) Text("Checking video content for Smart size…", fontSize = 13.sp, color = Blue, modifier = Modifier.padding(top = 6.dp))
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { vm.screen = Screen.SELECTION }) {
                         Text("${sel.size} of ${videos.size} videos selected · view list")
@@ -132,7 +135,10 @@ fun HomeScreen(vm: AppViewModel) {
                 vm.test?.let { t ->
                     BigCard(Modifier.padding(top = 14.dp)) {
                         Text(t.text, color = if (t.ok) Color.Unspecified else Red)
-                        if (t.uri != null) TextButton(onClick = { playUri(vm, t.uri) }) { Text("Play test clip") }
+                        Row {
+                            if (t.uri != null) TextButton(onClick = { playUri(vm, t.uri) }) { Text("Play test clip") }
+                            if (t.uri != null && t.source != null) TextButton(onClick = { vm.openCompare(CompareItem(t.source, t.uri, t.clipMs, "Test clip"), Screen.HOME) }) { Text("Compare") }
+                        }
                     }
                 }
                 Spacer(Modifier.height(24.dp))
@@ -206,8 +212,8 @@ private fun Stat(label: String, value: String, modifier: Modifier, color: Color 
 }
 
 @Composable
-private fun EstimateCard(all: List<VideoInfo>, sel: List<VideoInfo>, s: CompressionSettings, showBitrate: Boolean) {
-    val plans = sel.map { Planner.plan(it, s) }
+private fun EstimateCard(all: List<VideoInfo>, sel: List<VideoInfo>, s: CompressionSettings, showBitrate: Boolean, scores: Map<String, Float>) {
+    val plans = sel.map { Planner.plan(it, s, scores[it.uri]) }
     val orig = sel.sumOf { it.size }
     val est = plans.sumOf { it.estBytes }
     val pct = if (orig > 0) ((1 - est.toDouble() / orig) * 100).roundToInt() else 0
@@ -246,7 +252,7 @@ private fun PresetsTab(vm: AppViewModel, s: CompressionSettings, sel: List<Video
     SectionTitle("Change Video Quality")
     val res = mapOf("orig" to "Original size", "1080" to "1080p", "720" to "720p", "480" to "480p")
     CompressionSettings.builtIn(Codecs.has("hevc")).forEach { p ->
-        val desc = (if (p.rateControl == "size") "${p.targetPercent}% of original size • " else "") + "${res[p.res] ?: p.res} • ${if (p.codec == "hevc") "H.265" else "H.264"}" + (if (p.encoder == "hw") " hardware" else "") + " • AAC ${p.audioKbps}k"
+        val desc = (if (p.rateControl == "size") "${p.targetPercent}% of original size • " else if (p.rateControl == "smart") "Auto size by content • " else "") + "${res[p.res] ?: p.res} • ${if (p.codec == "hevc") "H.265" else "H.264"}" + (if (p.encoder == "hw") " hardware" else "") + " • AAC ${p.audioKbps}k" + (if (p.channels == 1) " mono" else "") + (if (p.fps > 0) " • ${p.fps}fps" else "")
         OptionCard(p.presetName, desc, s.presetName == p.presetName) { vm.applyPreset(p) }
     }
     custom.forEach { p ->
@@ -278,6 +284,7 @@ private fun VideoTab(vm: AppViewModel, s: CompressionSettings, sel: List<VideoIn
         Chip("Quality", s.rateControl == "quality") { vm.edit { it.copy(rateControl = "quality") } }
         Chip("Target size", s.rateControl == "size") { vm.edit { it.copy(rateControl = "size", targetMB = 0) } }
         Chip("Bitrate", s.rateControl == "bitrate") { vm.edit { it.copy(rateControl = "bitrate") } }
+        Chip("Smart (auto)", s.rateControl == "smart") { vm.edit { it.copy(rateControl = "smart") } }
     }
     when (s.rateControl) {
         "size" -> {
@@ -296,6 +303,10 @@ private fun VideoTab(vm: AppViewModel, s: CompressionSettings, sel: List<VideoIn
             SectionTitle("Video bitrate", trailing = if (s.customKbps >= 1000) "%.1f Mbps".format(s.customKbps / 1000.0) else "${s.customKbps} kbps")
             Slider(value = kotlin.math.ln(s.customKbps.toFloat()), onValueChange = { f -> vm.edit { it.copy(customKbps = (kotlin.math.exp(f.toDouble()) / 50).roundToInt() * 50) } },
                 valueRange = kotlin.math.ln(300f)..kotlin.math.ln(60000f))
+        }
+        "smart" -> {
+            Text("Smart checks each video for a few seconds and picks the size itself: still slides get a small file, busy videos get more data. Works like the PC's constant-quality mode, as closely as this phone's encoder allows.",
+                fontSize = 14.sp, color = Mute, modifier = Modifier.padding(top = 12.dp))
         }
         else -> {
             SectionTitle("Quality", trailing = "${s.quality}")
@@ -350,10 +361,10 @@ private fun VideoTab(vm: AppViewModel, s: CompressionSettings, sel: List<VideoIn
     val srcFps = sel.maxOfOrNull { it.fps } ?: 60f
     ChipRow {
         Chip(if (one != null) "Original • ${one.fps.roundToInt()}" else "Original", s.fps == 0) { vm.edit { it.copy(fps = 0) } }
-        listOf(60, 30, 24).forEach { f -> Chip("${f}fps", s.fps == f, srcFps > f + 0.5f) { vm.edit { it.copy(fps = f) } } }
+        listOf(60, 30, 24, 15).forEach { f -> Chip("${f}fps", s.fps == f, srcFps > f + 0.5f) { vm.edit { it.copy(fps = f) } } }
     }
     SectionTitle("Keyframe interval")
-    ChipRow { listOf(0 to "Auto", 1 to "1 s", 2 to "2 s", 5 to "5 s").forEach { (v, l) -> Chip(l, s.keyframeSec == v) { vm.edit { it.copy(keyframeSec = v) } } } }
+    ChipRow { listOf(0 to "Auto", 1 to "1 s", 2 to "2 s", 5 to "5 s", 10 to "10 s").forEach { (v, l) -> Chip(l, s.keyframeSec == v) { vm.edit { it.copy(keyframeSec = v) } } } }
     SectionTitle("HDR videos")
     ChipRow {
         Chip("Keep HDR", s.hdr == "keep") { vm.edit { it.copy(hdr = "keep") } }

@@ -9,7 +9,7 @@ data class CompressionSettings(
     val codec: String = "hevc",          // avc, hevc, av1
     val encoder: String = "auto",        // auto, hw, sw
     val bitrateMode: String = "vbr",     // vbr, cbr
-    val rateControl: String = "quality", // quality, size, bitrate
+    val rateControl: String = "quality", // quality, size, bitrate, smart
     val quality: Int = 55,               // 0..100
     val targetPercent: Int = 40,         // % of original size (size mode, when targetMB == 0)
     val targetMB: Int = 0,               // fixed size per video in MB (size mode)
@@ -74,8 +74,9 @@ data class CompressionSettings(
         fun builtIn(hasHevc: Boolean): List<CompressionSettings> {
             val c = if (hasHevc) "hevc" else "avc"
             return listOf(
-                CompressionSettings(presetName = "Lecture / slides 720p", codec = c, encoder = "hw", rateControl = "size", targetPercent = 25, targetMB = 0, res = "720", audioKbps = 128),
-                CompressionSettings(presetName = "Lecture / slides 480p", codec = c, encoder = "hw", rateControl = "size", targetPercent = 12, targetMB = 0, res = "480", audioKbps = 128),
+                CompressionSettings(presetName = "Smart auto", codec = c, encoder = "hw", rateControl = "smart", res = "720", audioKbps = 96),
+                CompressionSettings(presetName = "Lecture / slides 720p", codec = c, encoder = "hw", rateControl = "size", targetPercent = 25, targetMB = 0, res = "720", fps = 15, keyframeSec = 10, audioKbps = 64, channels = 1),
+                CompressionSettings(presetName = "Lecture / slides 480p", codec = c, encoder = "hw", rateControl = "size", targetPercent = 12, targetMB = 0, res = "480", fps = 15, keyframeSec = 10, audioKbps = 64, channels = 1),
                 CompressionSettings(presetName = "Maximum saving", codec = c, rateControl = "quality", quality = 35, res = "720", audioKbps = 96),
                 CompressionSettings(presetName = "Balanced", codec = c, rateControl = "quality", quality = 55, res = "1080", audioKbps = 128),
                 CompressionSettings(presetName = "Fastest", codec = "avc", encoder = "hw", rateControl = "quality", quality = 45, res = "720", audioKbps = 96),
@@ -104,7 +105,8 @@ data class AppPrefs(
     val thermal: Boolean = true,
     val keepIfLarger: Boolean = false,    // false: if output is not smaller, mark as skipped and keep nothing
     val showBitrate: Boolean = false,
-    val showSaved: Boolean = true
+    val showSaved: Boolean = true,
+    val bFrames: Boolean = true          // use B-frames when the engine and encoder allow it
 ) {
     fun toJson(): String = JSONObject().apply {
         put("outTree", outTree ?: JSONObject.NULL); put("outTreeName", outTreeName ?: JSONObject.NULL)
@@ -112,7 +114,7 @@ data class AppPrefs(
         put("includeSubfolders", includeSubfolders); put("includeHidden", includeHidden); put("skipCompressed", skipCompressed)
         put("skipDuplicates", skipDuplicates); put("minMB", minMB); put("maxMB", maxMB); put("concurrency", concurrency)
         put("batteryPause", batteryPause); put("requireCharging", requireCharging); put("thermal", thermal)
-        put("keepIfLarger", keepIfLarger); put("showBitrate", showBitrate); put("showSaved", showSaved)
+        put("keepIfLarger", keepIfLarger); put("showBitrate", showBitrate); put("showSaved", showSaved); put("bFrames", bFrames)
     }.toString()
 
     companion object {
@@ -139,7 +141,8 @@ data class AppPrefs(
                     thermal = j.optBoolean("thermal", d.thermal),
                     keepIfLarger = j.optBoolean("keepIfLarger", d.keepIfLarger),
                     showBitrate = j.optBoolean("showBitrate", d.showBitrate),
-                    showSaved = j.optBoolean("showSaved", d.showSaved)
+                    showSaved = j.optBoolean("showSaved", d.showSaved),
+                    bFrames = j.optBoolean("bFrames", d.bFrames)
                 )
             } catch (e: Exception) { d }
         }

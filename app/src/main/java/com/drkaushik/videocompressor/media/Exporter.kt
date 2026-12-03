@@ -92,7 +92,7 @@ object Exporter {
      */
     suspend fun export(
         ctx: Context, src: Uri, plan: Plan, s: CompressionSettings, out: File,
-        handle: RunningExport? = null, clipMs: Long = 0, onProgress: (Int) -> Unit = {}
+        handle: RunningExport? = null, clipMs: Long = 0, bFrames: Boolean = false, onProgress: (Int) -> Unit = {}
     ): ExportOutcome = withContext(Dispatchers.Main) {
         val h = handle ?: RunningExport(main)
         h.stoppedReason?.let { return@withContext ExportOutcome.Stopped(it) }
@@ -114,6 +114,7 @@ object Exporter {
             .setBitrate(plan.videoBps)
             .setBitrateMode(if (s.bitrateMode == "cbr") MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR else MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
         if (s.keyframeSec > 0) vset.setiFrameIntervalSeconds(s.keyframeSec.toFloat())
+        if (bFrames) bFramesSupported = trySetBFrames(vset)
         val enc = DefaultEncoderFactory.Builder(ctx)
             .setVideoEncoderSelector(selector(s.encoder))
             .setRequestedVideoEncoderSettings(vset.build())
@@ -159,6 +160,14 @@ object Exporter {
             result
         }
     }
+
+    /** True when the installed Media3 version lets us ask for B-frames. */
+    @Volatile var bFramesSupported: Boolean? = null
+        private set
+
+    private fun trySetBFrames(b: VideoEncoderSettings.Builder): Boolean = try {
+        b.javaClass.getMethod("setMaxBFrames", Int::class.javaPrimitiveType).invoke(b, 2); true
+    } catch (_: Throwable) { false }
 
     private fun friendly(e: ExportException): String {
         val code = e.errorCodeName

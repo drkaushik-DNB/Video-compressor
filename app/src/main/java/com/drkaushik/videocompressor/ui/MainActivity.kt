@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
                 val snack = remember { SnackbarHostState() }
                 LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
                 BackHandler(enabled = vm.screen != Screen.HOME) {
-                    vm.screen = if (vm.screen == Screen.DEVICE) Screen.SETTINGS else Screen.HOME
+                    vm.screen = when (vm.screen) { Screen.DEVICE -> Screen.SETTINGS; Screen.COMPARE -> vm.compareBack; else -> Screen.HOME }
                 }
                 var crash by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.drkaushik.videocompressor.CrashLog.take(this@MainActivity)) }
                 Box(Modifier.fillMaxSize().background(Bg).systemBarsPadding()) {
@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
                         Screen.HISTORY -> HistoryScreen(vm)
                         Screen.SETTINGS -> SettingsScreen(vm)
                         Screen.DEVICE -> DeviceScreen(vm)
+                        Screen.COMPARE -> CompareScreen(vm)
                     }
                     crash?.let { text ->
                         androidx.compose.material3.AlertDialog(onDismissRequest = { crash = null },

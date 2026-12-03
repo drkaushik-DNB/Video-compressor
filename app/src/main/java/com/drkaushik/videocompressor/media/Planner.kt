@@ -20,7 +20,8 @@ data class Plan(
 object Planner {
     private fun even(v: Double) = max(2, (v / 2).roundToInt() * 2)
 
-    fun plan(v: VideoInfo, s: CompressionSettings): Plan {
+    /** [complexity] 0..1 from [Probe.analyze]; only used by Smart mode. */
+    fun plan(v: VideoInfo, s: CompressionSettings, complexity: Float? = null): Plan {
         val sw = max(2, v.w); val sh = max(2, v.h)
         val short = min(sw, sh).toDouble()
         var w = sw; var h = sh
@@ -66,6 +67,18 @@ object Planner {
                 if (durS > 0) (target * 8 * 0.96 / durS - audioBps).toInt() else 1_000_000
             }
             "bitrate" -> s.customKbps * 1000
+            "smart" -> {
+                // Content-aware: still slides need few bits, busy video needs more (similar idea to constant quality).
+                val m = (complexity ?: 0.35f).toDouble().coerceIn(0.0, 1.0)
+                val hevcBpp = 0.016 + 0.11 * m
+                var b = w.toDouble() * h * min(fps, 60f) * hevcBpp * (codecFactor / 0.62)
+                b = max(b, w.toDouble() * h * 0.4 * (codecFactor / 0.62))
+                if (sourceVideoBps > 0) {
+                    val scaled = sourceVideoBps * (w.toDouble() * h / (sw.toDouble() * sh)) * min(1f, fps / v.fps) * 0.95
+                    b = min(b, scaled)
+                }
+                b.toInt()
+            }
             else -> {
                 val bpp = 0.035 + s.quality / 100.0 * 0.165
                 var b = w.toDouble() * h * min(fps, 60f) * bpp * codecFactor

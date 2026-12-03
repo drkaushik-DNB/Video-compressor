@@ -35,9 +35,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class Screen { HOME, SELECTION, QUEUE, HISTORY, SETTINGS, DEVICE }
+enum class Screen { HOME, SELECTION, QUEUE, HISTORY, SETTINGS, DEVICE, COMPARE }
 
-data class TestResult(val ok: Boolean, val text: String, val uri: Uri? = null)
+data class CompareItem(val original: Uri, val compressed: Uri, val durMs: Long, val title: String)
+
+data class TestResult(val ok: Boolean, val text: String, val uri: Uri? = null, val source: Uri? = null, val clipMs: Long = 0)
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
@@ -53,6 +55,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var testing by mutableStateOf<String?>(null)
     var test by mutableStateOf<TestResult?>(null)
     var message by mutableStateOf<String?>(null)
+    var compare by mutableStateOf<CompareItem?>(null)
+    var analyzing by mutableStateOf(false)
+    val scores = MutableStateFlow<Map<String, Float>>(emptyMap())
+
+    fun openCompare(c: CompareItem, from: Screen) { compare = c; compareBack = from; screen = Screen.COMPARE }
+    var compareBack = Screen.HOME
+
+    /** Runs the quick content check for selected videos when Smart mode is on (for the size estimate). */
+    fun analyzeIfNeeded() {
+        if (settings.value.rateControl != "smart" || analyzing) return
+        val todo = selected().filter { it.uri !in scores.value }
+        if (todo.isEmpty()) return
+        analyzing = true
+        viewModelScope.launch {
+            for (v in todo) {
+                val sc = withContext(Dispatchers.IO) { Probe.analyze(ctx, v.uri, v.durMs) }
+                scores.value = scores.value + (v.uri to sc)
+            }
+            analyzing = false
+        }
+    }
 
     val jobs: StateFlow<List<JobEntity>> = db.jobs().all().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val presets: StateFlow<List<PresetEntity>> = db.presets().all().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -214,10 +237,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             testing = "Testing the first 10 seconds…"; test = null
             val clip = minOf(10_000L, if (v.durMs > 0) v.durMs else 10_000L)
-            val plan = Planner.plan(v, s)
+            val sc = if (s.rateControl == "smart") withContext(Dispatchers.IO) { Probe.analyze(ctx, v.uri, v.durMs) } else null
+            val plan = Planner.plan(v, s, sc)
             val tmp = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "work/test.mp4")
             val t0 = System.currentTimeMillis()
-            val r = Exporter.export(ctx, Uri.parse(v.uri), plan, s, tmp, clipMs = clip) { p -> testing = "Testing the first 10 seconds… $p%" }
+            val r = Exporter.export(ctx, Uri.parse(v.uri), plan, s, tmp, clipMs = clip, bFrames = prefs.value.bFrames) { p -> testing = "Testing the first 10 seconds… $p%" }
             val took = (System.currentTimeMillis() - t0) / 1000.0
             test = when (r) {
                 is ExportOutcome.Ok -> {
@@ -231,7 +255,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     TestResult(true,
                         "10 s test: ${com.drkaushik.videocompressor.service.fmtSize(size)} in ${"%.1f".format(took)} s (${"%.1f".format(speed)}× real time).\n" +
                             "Full video ≈ ${com.drkaushik.videocompressor.service.fmtSize(fullEst)}. All selected ≈ ${com.drkaushik.videocompressor.service.fmtTime(etaAll.toLong())} to process.",
-                        saved?.uri)
+                        saved?.uri, Uri.parse(v.uri), clip)
                 }
                 is ExportOutcome.Failed -> TestResult(false, "Test failed: ${r.message}")
                 is ExportOutcome.Stopped -> TestResult(false, "Test stopped")

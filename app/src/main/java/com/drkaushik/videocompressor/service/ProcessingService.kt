@@ -235,7 +235,9 @@ class ProcessingService : Service() {
         val uri = Uri.parse(job.uri)
         val info = Probe.probe(this, uri, job.name, job.relDir, job.size)
         if (!info.ok) { dao.update(job.copy(status = Status.FAILED, error = info.error, finishedAt = System.currentTimeMillis())); return }
-        val plan = Planner.plan(info, s)
+        if (s.rateControl == "smart") notify("${job.name}\nChecking video content…", 0, indeterminate = true, force = true)
+        val score = if (s.rateControl == "smart") Probe.analyze(this, job.uri, info.durMs) else null
+        val plan = Planner.plan(info, s, score)
         val work = File(getExternalFilesDir(null) ?: filesDir, "work").apply { mkdirs() }
         val free = StatFs(work.absolutePath).availableBytes
         if (free < plan.estBytes * 2 + 300L * 1024 * 1024) {
@@ -255,12 +257,16 @@ class ProcessingService : Service() {
         }
         onProg(0)
         var note: String? = null
-        var result = Exporter.export(this, uri, plan, s, tmp, handle, onProgress = onProg)
+        var result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = prefs.bFrames, onProgress = onProg)
+        if (result is ExportOutcome.Failed && prefs.bFrames && Exporter.bFramesSupported == true && !Engine.paused.value) {
+            note = "Retried without B-frames (first try: ${result.message})"
+            result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = false, onProgress = onProg)
+        }
         if (result is ExportOutcome.Failed && (s.encoder != "auto" || s.codec != "avc") && !Engine.paused.value) {
             // Safe fallback: H.264 with the phone's default encoder.
             note = "Retried with H.264 (first try: ${result.message})"
             val safe = s.copy(codec = "avc", encoder = "auto", bitrateMode = "vbr")
-            result = Exporter.export(this, uri, Planner.plan(info, safe), safe, tmp, handle, onProgress = onProg)
+            result = Exporter.export(this, uri, Planner.plan(info, safe, score), safe, tmp, handle, onProgress = onProg)
         }
         Engine.exports.remove(job.id)
         Engine.live.value = Engine.live.value - job.id

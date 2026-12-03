@@ -32,7 +32,7 @@ android {
 }
 
 dependencies {
-    val media3 = "1.5.0"
+    val media3 = "1.9.0"
     val room = "2.6.1"
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
