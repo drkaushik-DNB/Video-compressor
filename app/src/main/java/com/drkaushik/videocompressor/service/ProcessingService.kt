@@ -153,8 +153,10 @@ class ProcessingService : Service() {
         val dao = App.instance.db.jobs()
         dao.resetRunning()
         doneCount = 0; savedBytes = 0
-        val n = Store.prefs(this).concurrency.coerceIn(1, 3)
-        coroutineScope { repeat(n) { launch { worker() } } }
+        do {
+            val n = Store.prefs(this).concurrency.coerceIn(1, 3)
+            coroutineScope { repeat(n) { launch { worker() } } }
+        } while (!Engine.paused.value && dao.pendingCount() > 0)
         finish()
     }
 
