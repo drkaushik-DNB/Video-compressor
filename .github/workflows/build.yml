@@ -38,6 +38,15 @@ jobs:
         with:
           name: video-compressor-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+      - name: Publish APK to the "latest" release (direct download link)
+        if: success()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/*.apk video-compressor.apk
+          gh release delete latest --yes --cleanup-tag -R "${{ github.repository }}" || true
+          gh release create latest video-compressor.apk -R "${{ github.repository }}" --title "Video Compressor (build ${{ github.run_number }})" --notes "Newest test build. Install video-compressor.apk on your phone." --latest
       - name: Save build log to ci-logs branch
         if: always()
         shell: bash
