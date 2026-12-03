@@ -115,7 +115,7 @@ fun HomeScreen(vm: AppViewModel) {
                     color = Mute, fontSize = 13.sp, modifier = Modifier.padding(8.dp)
                 )
             } else {
-                EstimateCard(videos, sel, s, prefs.showBitrate, scores)
+                EstimateCard(videos, sel, s, prefs.showBitrate, scores, prefs.concurrency)
                 if (vm.analyzing) Text("Checking video content for Smart size…", fontSize = 13.sp, color = Blue, modifier = Modifier.padding(top = 6.dp))
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { vm.screen = Screen.SELECTION }) {
@@ -212,13 +212,18 @@ private fun Stat(label: String, value: String, modifier: Modifier, color: Color 
 }
 
 @Composable
-private fun EstimateCard(all: List<VideoInfo>, sel: List<VideoInfo>, s: CompressionSettings, showBitrate: Boolean, scores: Map<String, Float>) {
+private fun EstimateCard(all: List<VideoInfo>, sel: List<VideoInfo>, s: CompressionSettings, showBitrate: Boolean, scores: Map<String, Float>, concurrency: Int) {
     val plans = sel.map { Planner.plan(it, s, scores[it.uri]) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val (_, learned) = com.drkaushik.videocompressor.media.SpeedModel.rate(ctx, s)
+    val secs = sel.indices.sumOf { com.drkaushik.videocompressor.media.SpeedModel.seconds(ctx, sel[it], plans[it], s) } / (1 + 0.6 * (concurrency - 1))
+    val totalDur = sel.sumOf { it.durMs } / 1000.0
     val orig = sel.sumOf { it.size }
     val est = plans.sumOf { it.estBytes }
     val pct = if (orig > 0) ((1 - est.toDouble() / orig) * 100).roundToInt() else 0
     val one = sel.singleOrNull(); val p1 = plans.singleOrNull()
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(32.dp), color = Color(0xFFF3F4FF), shadowElevation = 2.dp) {
+        Column {
         Row(Modifier.padding(horizontal = 24.dp, vertical = 22.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Original", fontSize = 15.sp, color = Color(0xFF3A3F55), fontWeight = FontWeight.Medium)
@@ -239,6 +244,18 @@ private fun EstimateCard(all: List<VideoInfo>, sel: List<VideoInfo>, s: Compress
                 )
                 Text(if (pct >= 0) "-$pct%" else "+${-pct}%", fontSize = 15.sp, color = Blue, fontWeight = FontWeight.Bold)
             }
+        }
+        Box(Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(1.dp).background(Line))
+        Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Estimated time", fontSize = 15.sp, color = Color(0xFF3A3F55), fontWeight = FontWeight.Medium)
+                Text(if (learned) "from your phone's speed" else "first guess – improves after a video", fontSize = 12.sp, color = Mute)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("≈ " + fmtDurWords(secs.toLong()), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Blue)
+                if (secs > 1 && totalDur > 0) Text("%.1f× real time".format(totalDur / secs), fontSize = 13.sp, color = Blue)
+            }
+        }
         }
     }
     if (sel.any { it.hdr } && s.hdr == "keep") Text("Some videos are HDR. If they look washed out elsewhere, choose “Convert to SDR” in the Video tab.", fontSize = 13.sp, color = Mute, modifier = Modifier.padding(top = 6.dp))
@@ -409,3 +426,9 @@ fun NameDialog(title: String, label: String, initial: String, onDismiss: () -> U
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
+
+fun fmtDurWords(s: Long): String = when {
+    s >= 3600 -> "${s / 3600} h ${s / 60 % 60} min"
+    s >= 60 -> "${s / 60} min"
+    else -> "${maxOf(s, 1)} s"
+}

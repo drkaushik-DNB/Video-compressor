@@ -272,6 +272,7 @@ class ProcessingService : Service() {
         Engine.exports.remove(job.id)
         Engine.live.value = Engine.live.value - job.id
         val now = System.currentTimeMillis()
+        if (result is ExportOutcome.Ok && note == null && prefs.concurrency == 1) com.drkaushik.videocompressor.media.SpeedModel.learn(this, s, info, plan, now - t0)
         when (result) {
             is ExportOutcome.Ok -> {
                 val bad = Output.validate(tmp, info.durMs)
