@@ -253,7 +253,8 @@ class ProcessingService : Service() {
             val el = (System.currentTimeMillis() - t0) / 1000
             val eta = if (p > 1) el * (100 - p) / p else 0
             Engine.live.value = Engine.live.value + (job.id to Engine.Live(job.id, job.name, p, el, eta))
-            notify("${job.name}\n$p% · about ${fmtTime(eta)} left", p)
+            val total = overallLeft()
+            notify("${job.name}\nThis video: $p% · ${fmtTime(eta)} left" + (total?.let { "\nAll videos: about ${fmtTime(it)} left" } ?: ""), p)
         }
         onProg(0)
         var note: String? = null
@@ -292,6 +293,21 @@ class ProcessingService : Service() {
             is ExportOutcome.Failed -> dao.update(job.copy(status = Status.FAILED, error = result.message, note = note, finishedAt = now))
             is ExportOutcome.Stopped -> dao.update(job.copy(status = result.reason, finishedAt = if (result.reason == Status.PENDING) 0 else now))
         }
+    }
+
+    private var batchCache: List<JobEntity> = emptyList()
+    private var batchCacheAt = 0L
+    private fun overallLeft(): Long? {
+        val now = System.currentTimeMillis()
+        if (now - batchCacheAt > 10_000) {
+            batchCacheAt = now
+            scope.launch {
+                val all = App.instance.db.jobs().allNow()
+                val active = all.filter { it.status == Status.PENDING || it.status == Status.RUNNING }.map { it.batchId }.toSet()
+                batchCache = all.filter { it.batchId in active }
+            }
+        }
+        return com.drkaushik.videocompressor.ui.batchTime(batchCache, Engine.live.value, now).leftS
     }
 
     private suspend fun finish() {

@@ -59,6 +59,9 @@ interface JobDao {
     @Query("SELECT * FROM jobs ORDER BY batchId DESC, position ASC")
     fun all(): Flow<List<JobEntity>>
 
+    @Query("SELECT * FROM jobs")
+    suspend fun allNow(): List<JobEntity>
+
     @Query("SELECT * FROM jobs WHERE status = 'PENDING' ORDER BY batchId ASC, position ASC LIMIT 1")
     suspend fun nextPending(): JobEntity?
 

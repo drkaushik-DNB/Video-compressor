@@ -183,6 +183,31 @@ fun SelectionScreen(vm: AppViewModel) {
 }
 
 // ---------------- Queue ----------------
+data class BatchTime(val done: Int, val total: Int, val fraction: Float, val elapsedS: Long, val leftS: Long?, val speed: Double?)
+
+/** Time estimate for the whole active batch: media processed so far ÷ time spent = speed, then remaining media ÷ speed. */
+fun batchTime(active: List<JobEntity>, live: Map<Long, Engine.Live>, now: Long): BatchTime {
+    val finished = active.filter { it.status != Status.PENDING && it.status != Status.RUNNING }
+    val start = active.filter { it.startedAt > 0 }.minOfOrNull { it.startedAt } ?: now
+    val elapsedS = ((now - start) / 1000).coerceAtLeast(0)
+    val doneMedia = finished.filter { it.status == Status.DONE || it.status == Status.SKIPPED }.sumOf { it.durMs }.toDouble()
+    val liveMedia = active.sumOf { j -> live[j.id]?.let { j.durMs * it.progress / 100.0 } ?: 0.0 }
+    val leftMedia = active.filter { it.status == Status.PENDING }.sumOf { it.durMs } +
+        active.sumOf { j -> live[j.id]?.let { j.durMs * (100 - it.progress) / 100.0 }?.toLong() ?: 0L }
+    val totalMedia = active.sumOf { it.durMs }.coerceAtLeast(1)
+    val processed = doneMedia + liveMedia
+    val speed = if (elapsedS >= 10 && processed > 0) processed / 1000.0 / elapsedS else null   // seconds of video per second
+    val left = speed?.let { (leftMedia / 1000.0 / it).toLong() }
+    val fraction = ((finished.sumOf { it.durMs } + liveMedia) / totalMedia).toFloat().coerceIn(0f, 1f)
+    return BatchTime(finished.size, active.size, fraction, elapsedS, left, speed)
+}
+
+fun fmtLong(s: Long): String = when {
+    s >= 3600 -> "${s / 3600} h ${s / 60 % 60} min"
+    s >= 60 -> "${s / 60} min ${s % 60} s"
+    else -> "$s s"
+}
+
 @Composable
 fun QueueScreen(vm: AppViewModel) {
     val jobs by vm.jobs.collectAsState()
@@ -190,10 +215,13 @@ fun QueueScreen(vm: AppViewModel) {
     val waiting by Engine.waiting.collectAsState()
     val live by Engine.live.collectAsState()
     val note by Engine.note.collectAsState()
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(running) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
     val activeBatches = jobs.filter { it.status == Status.PENDING || it.status == Status.RUNNING }.map { it.batchId }.toSet()
     val active = jobs.filter { it.batchId in activeBatches }.sortedWith(compareBy({ it.batchId }, { it.position }))
-    val finished = active.count { it.status != Status.PENDING && it.status != Status.RUNNING }
     val failedAll = jobs.count { it.status == Status.FAILED }
+    val bt = batchTime(active, live, now)
+    val timeFmt = SimpleDateFormat("h:mm a", Locale.getDefault())
     Column(Modifier.fillMaxSize()) {
         TopBar("Processing queue", { vm.screen = Screen.HOME })
         LazyColumn(Modifier.weight(1f).padding(horizontal = 18.dp)) {
@@ -203,20 +231,27 @@ fun QueueScreen(vm: AppViewModel) {
                         Text("Nothing in the queue", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Text("Finished videos are in History.", color = Mute)
                     } else {
-                        val livePart = live.values.sumOf { it.progress } / 100.0
-                        val overall = ((finished + livePart) / active.size).toFloat()
-                        Text("${finished} of ${active.size} videos", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (running) "Compressing" else if (waiting != null) "Waiting" else "Paused", color = Mute, fontSize = 15.sp)
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text("${(bt.fraction * 100).roundToInt()}%", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = Blue)
+                            Spacer(Modifier.width(12.dp))
+                            Text("${bt.done} of ${bt.total} videos", fontSize = 17.sp, modifier = Modifier.padding(bottom = 8.dp))
+                        }
+                        LinearProgressIndicator(progress = { bt.fraction }, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)))
+                        Spacer(Modifier.height(16.dp))
+                        Row {
+                            TimeStat("Time left", if (!running) "—" else bt.leftS?.let { fmtLong(it) } ?: "calculating…", Modifier.weight(1f), Blue)
+                            TimeStat("Finishes at", if (running && bt.leftS != null) timeFmt.format(Date(now + bt.leftS * 1000)) else "—", Modifier.weight(1f))
+                        }
                         Spacer(Modifier.height(10.dp))
-                        LinearProgressIndicator(progress = { overall }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)))
-                        Spacer(Modifier.height(8.dp))
-                        Text(when {
-                            waiting != null -> waiting!!
-                            running -> "Compressing… keep the phone plugged in for long batches."
-                            else -> "Paused"
-                        }, color = if (waiting != null) Red else Mute)
+                        Row {
+                            TimeStat("Time spent", fmtLong(bt.elapsedS), Modifier.weight(1f))
+                            TimeStat("Speed", bt.speed?.let { "%.1f× real time".format(it) } ?: "—", Modifier.weight(1f))
+                        }
+                        if (waiting != null) Text(waiting!!, color = Red, modifier = Modifier.padding(top = 10.dp))
                     }
                     note?.let { Text(it, color = Red, modifier = Modifier.padding(top = 6.dp)) }
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (active.any { it.status == Status.PENDING || it.status == Status.RUNNING }) {
                             if (running) OutlinedButton(onClick = { vm.pause() }) { Text("Pause") } else Button(onClick = { vm.resume() }) { Text("Resume") }
                             OutlinedButton(onClick = { vm.cancelAll() }) { Text("Cancel all") }
@@ -227,22 +262,51 @@ fun QueueScreen(vm: AppViewModel) {
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            items(active, key = { it.id }) { j ->
-                val l = live[j.id]
+            val current = active.filter { live.containsKey(it.id) }
+            if (current.isNotEmpty()) item { Text("Now compressing", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp)) }
+            items(current, key = { "live" + it.id }) { j ->
+                val l = live[j.id]!!
+                val sp = if (l.elapsedS > 3 && j.durMs > 0) j.durMs / 1000.0 * l.progress / 100.0 / l.elapsedS else null
+                Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(22.dp), color = CardBg) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(j.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text("${l.progress}%", fontWeight = FontWeight.Bold, color = Blue)
+                            IconButton(onClick = { vm.skip(j.id) }) { Icon(Icons.Outlined.SkipNext, "Skip") }
+                        }
+                        LinearProgressIndicator(progress = { l.progress / 100f }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)))
+                        Spacer(Modifier.height(10.dp))
+                        Row {
+                            TimeStat("Spent", fmtTime(l.elapsedS), Modifier.weight(1f))
+                            TimeStat("Left", if (l.etaS > 0) fmtTime(l.etaS) else "…", Modifier.weight(1f), Blue)
+                            TimeStat("Speed", sp?.let { "%.1f×".format(it) } ?: "—", Modifier.weight(1f))
+                        }
+                        Text("${fmtSize(j.size)} • ${fmtTime(j.durMs / 1000)} long", fontSize = 13.sp, color = Mute, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
+            val rest = active.filter { !live.containsKey(it.id) }
+            if (rest.isNotEmpty()) item { Text("Queue", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp)) }
+            items(rest, key = { it.id }) { j ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(j.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (l != null) {
-                            LinearProgressIndicator(progress = { l.progress / 100f }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
-                            Text("${l.progress}% • ${fmtTime(l.elapsedS)} elapsed" + (if (l.etaS > 0) " • about ${fmtTime(l.etaS)} left" else ""), fontSize = 13.sp, color = Mute)
-                        } else Text(statusLine(j), fontSize = 13.sp, color = statusColor(j.status))
+                        Text(statusLine(j) + if (j.status == Status.PENDING && bt.speed != null && j.durMs > 0) " • about ${fmtLong((j.durMs / 1000.0 / bt.speed).toLong())}" else "",
+                            fontSize = 13.sp, color = statusColor(j.status))
                     }
-                    if (l != null || j.status == Status.RUNNING) IconButton(onClick = { vm.skip(j.id) }) { Icon(Icons.Outlined.SkipNext, "Skip") }
                     if (j.status == Status.FAILED) IconButton(onClick = { vm.retry(j.id) }) { Icon(Icons.Outlined.Refresh, "Retry") }
                 }
                 Divider()
             }
         }
+    }
+}
+
+@Composable
+private fun TimeStat(label: String, value: String, modifier: Modifier, color: Color = Color.Unspecified) {
+    Column(modifier) {
+        Text(label, fontSize = 13.sp, color = Mute)
+        Text(value, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = color)
     }
 }
 
