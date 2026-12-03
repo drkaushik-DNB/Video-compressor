@@ -25,6 +25,9 @@ jobs:
         run: |
           set -o pipefail
           gradle :app:assembleDebug --no-daemon --console=plain 2>&1 | tee build.log
+          AAPT=$(ls -d $ANDROID_HOME/build-tools/*/ | tail -1)aapt2
+          $AAPT dump xmltree --file AndroidManifest.xml app/build/outputs/apk/debug/*.apk 2>&1 | grep -B2 -A8 "E: service" > manifest.txt || true
+          cat manifest.txt >> build.log
       - name: Report compile errors
         if: failure()
         shell: bash

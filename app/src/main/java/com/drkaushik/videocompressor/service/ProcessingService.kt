@@ -129,8 +129,21 @@ class ProcessingService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Compression progress", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_DONE, "Compression finished", NotificationManager.IMPORTANCE_DEFAULT))
-        val type = if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        ServiceCompat.startForeground(this, NID, buildNotif("Starting…", 0, true), type)
+        val n = buildNotif("Starting…", 0, true)
+        // Try the most suitable type first, then the others; some phones reject one of them.
+        val types = ArrayList<Int>()
+        if (Build.VERSION.SDK_INT >= 35) types += ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+        types += ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        if (Build.VERSION.SDK_INT >= 29) types += ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
+        var started = false; var last: Exception? = null
+        for (t in types) {
+            try { startForeground(NID, n, t); started = true; break } catch (e: Exception) { last = e }
+        }
+        if (!started) {
+            // Keep working while the app is open; Android may stop it if the app is closed.
+            Engine.note.value = "Background mode not allowed on this phone – keep the app open while compressing."
+            last?.let { com.drkaushik.videocompressor.CrashLog.save(this, "Foreground start refused (continuing in app)", it) }
+        }
         wake = try { (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VideoCompressor:queue").apply { acquire(12 * 60 * 60 * 1000L) } } catch (_: Exception) { null }
     }
 
