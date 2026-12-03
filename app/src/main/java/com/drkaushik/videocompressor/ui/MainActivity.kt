@@ -9,6 +9,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -34,6 +38,7 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = vm.screen != Screen.HOME) {
                     vm.screen = if (vm.screen == Screen.DEVICE) Screen.SETTINGS else Screen.HOME
                 }
+                var crash by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.drkaushik.videocompressor.CrashLog.take(this@MainActivity)) }
                 Box(Modifier.fillMaxSize().background(Bg).systemBarsPadding()) {
                     when (vm.screen) {
                         Screen.HOME -> HomeScreen(vm)
@@ -42,6 +47,16 @@ class MainActivity : ComponentActivity() {
                         Screen.HISTORY -> HistoryScreen(vm)
                         Screen.SETTINGS -> SettingsScreen(vm)
                         Screen.DEVICE -> DeviceScreen(vm)
+                    }
+                    crash?.let { text ->
+                        androidx.compose.material3.AlertDialog(onDismissRequest = { crash = null },
+                            title = { androidx.compose.material3.Text("The app closed last time") },
+                            text = { androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
+                                androidx.compose.material3.Text("Please send this to the developer (Share), so it can be fixed:\n\n" + text, fontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp)) } },
+                            confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Send error report"))
+                                crash = null }) { androidx.compose.material3.Text("Share") } },
+                            dismissButton = { androidx.compose.material3.TextButton(onClick = { crash = null }) { androidx.compose.material3.Text("Close") } })
                     }
                     SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).padding(bottom = 90.dp))
                 }

@@ -31,6 +31,7 @@ import com.drkaushik.videocompressor.media.Planner
 import com.drkaushik.videocompressor.media.Probe
 import com.drkaushik.videocompressor.media.RunningExport
 import com.drkaushik.videocompressor.ui.MainActivity
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -69,7 +70,13 @@ class ProcessingService : Service() {
         }
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val crashGuard = CoroutineExceptionHandler { _, e ->
+        com.drkaushik.videocompressor.CrashLog.save(this, "Queue error (app kept running)", e)
+        Engine.note.value = "Something went wrong: ${e.javaClass.simpleName}: ${e.message}. Tap Resume to try again."
+        Engine.paused.value = true
+        try { kotlinx.coroutines.runBlocking { finish() } } catch (_: Exception) { stopSelf() }
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + crashGuard)
     private val pick = Mutex()
     private var wake: PowerManager.WakeLock? = null
     private var lastNotif = 0L
@@ -84,7 +91,12 @@ class ProcessingService : Service() {
                 Engine.paused.value = false
                 if (!Engine.running.value) {
                     Engine.running.value = true
-                    goForeground()
+                    try { goForeground() } catch (e: Exception) {
+                        com.drkaushik.videocompressor.CrashLog.save(this, "Could not start background processing", e)
+                        Engine.running.value = false
+                        Engine.note.value = "Android blocked background processing: ${e.message}"
+                        stopSelf(); return START_NOT_STICKY
+                    }
                     scope.launch { runQueue() }
                 }
             }
@@ -119,7 +131,7 @@ class ProcessingService : Service() {
         nm.createNotificationChannel(NotificationChannel(CH_DONE, "Compression finished", NotificationManager.IMPORTANCE_DEFAULT))
         val type = if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         ServiceCompat.startForeground(this, NID, buildNotif("Starting…", 0, true), type)
-        wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VideoCompressor:queue").apply { acquire(12 * 60 * 60 * 1000L) }
+        wake = try { (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VideoCompressor:queue").apply { acquire(12 * 60 * 60 * 1000L) } } catch (_: Exception) { null }
     }
 
     private fun pi(action: String, code: Int) = PendingIntent.getService(
@@ -146,7 +158,7 @@ class ProcessingService : Service() {
         val now = System.currentTimeMillis()
         if (!force && now - lastNotif < 1000) return
         lastNotif = now
-        try { getSystemService(NotificationManager::class.java).notify(NID, buildNotif(text, progress, indeterminate)) } catch (_: SecurityException) {}
+        try { getSystemService(NotificationManager::class.java).notify(NID, buildNotif(text, progress, indeterminate)) } catch (_: Exception) {}
     }
 
     private suspend fun runQueue() {
@@ -167,8 +179,10 @@ class ProcessingService : Service() {
             val job = pick.withLock {
                 dao.nextPending()?.also { dao.update(it.copy(status = Status.RUNNING, startedAt = System.currentTimeMillis(), attempts = it.attempts + 1)) }
             } ?: return
-            try { process(job) } catch (e: Exception) {
-                dao.update(job.copy(status = Status.FAILED, error = e.message ?: "Unexpected error", finishedAt = System.currentTimeMillis()))
+            try { process(job) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
+                com.drkaushik.videocompressor.CrashLog.save(this, "Job ${job.name}", e)
+                Engine.exports.remove(job.id); Engine.live.value = Engine.live.value - job.id
+                dao.update(job.copy(status = Status.FAILED, error = "${e.javaClass.simpleName}: ${e.message ?: "unexpected error"}", finishedAt = System.currentTimeMillis()))
             }
         }
     }
@@ -186,13 +200,13 @@ class ProcessingService : Service() {
 
     private fun blockReason(): String? {
         val p = Store.prefs(this)
-        val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val b = try { ContextCompat.registerReceiver(this, null, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED) } catch (_: Exception) { null }
         val level = b?.let { val l = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1); val s = it.getIntExtra(BatteryManager.EXTRA_SCALE, 100); if (l >= 0) l * 100 / s else 100 } ?: 100
         val charging = (b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
         if (p.requireCharging && !charging) return "Waiting for the charger to be connected"
         if (p.batteryPause > 0 && level < p.batteryPause && !charging) return "Battery below ${p.batteryPause}% – waiting for the charger"
         if (p.thermal) {
-            val st = (getSystemService(POWER_SERVICE) as PowerManager).currentThermalStatus
+            val st = try { (getSystemService(POWER_SERVICE) as PowerManager).currentThermalStatus } catch (_: Exception) { 0 }
             if (st >= PowerManager.THERMAL_STATUS_SEVERE) return "Phone is too hot – waiting for it to cool down"
         }
         return null
