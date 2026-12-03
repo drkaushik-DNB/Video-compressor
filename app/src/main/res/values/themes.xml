@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.VideoCompressor" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="Theme.VideoCompressor" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#E3E9F9</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#E3E9F9</item>
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
 </resources>

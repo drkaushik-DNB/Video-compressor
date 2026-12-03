@@ -1,9 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Video compressor</string>
-    <string name="pick">Choose a video</string>
-    <string name="idle">Pick a video to make it smaller (720p, H.264).</string>
-    <string name="working">Compressing… %d%%</string>
-    <string name="done">Done. Saved to: %s</string>
-    <string name="failed">Could not compress this video: %s</string>
+    <string name="app_name">Video Compressor</string>
 </resources>

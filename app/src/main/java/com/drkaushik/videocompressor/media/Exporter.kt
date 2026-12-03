@@ -1,0 +1,175 @@
+package com.drkaushik.videocompressor.media
+
+import android.content.Context
+import android.media.MediaCodecInfo
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import androidx.media3.common.Effect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.SonicAudioProcessor
+import androidx.media3.effect.FrameDropEffect
+import androidx.media3.effect.Presentation
+import androidx.media3.transformer.AudioEncoderSettings
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.EncoderSelector
+import androidx.media3.transformer.EncoderUtil
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
+import com.drkaushik.videocompressor.data.CompressionSettings
+import com.google.common.collect.ImmutableList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.coroutineScope
+import java.io.File
+import kotlin.coroutines.resume
+
+sealed class ExportOutcome {
+    data class Ok(val file: File) : ExportOutcome()
+    data class Failed(val message: String) : ExportOutcome()
+    data class Stopped(val reason: String) : ExportOutcome()   // skip, pause, cancel
+}
+
+/** A running export that can be stopped from anywhere. */
+class RunningExport internal constructor(private val main: Handler) {
+    @Volatile internal var transformer: Transformer? = null
+    @Volatile internal var onStop: ((String) -> Unit)? = null
+    @Volatile var stoppedReason: String? = null
+    fun stop(reason: String) {
+        stoppedReason = reason
+        main.post { try { transformer?.cancel() } catch (_: Exception) {} }
+        onStop?.invoke(reason)
+    }
+}
+
+object Exporter {
+    private val main = Handler(Looper.getMainLooper())
+
+    private fun selector(mode: String): EncoderSelector = EncoderSelector { mime ->
+        val all = EncoderUtil.getSupportedEncoders(mime)
+        val pick: List<MediaCodecInfo> = when (mode) {
+            "hw" -> all.filter { it.isHardwareAccelerated }
+            "sw" -> all.filter { it.isSoftwareOnly }
+            else -> all
+        }
+        ImmutableList.copyOf(if (pick.isEmpty()) all else pick)
+    }
+
+    private fun audioProcessors(s: CompressionSettings): List<AudioProcessor> {
+        if (s.removeAudio) return emptyList()
+        val list = ArrayList<AudioProcessor>()
+        if (s.volume != 100 || s.channels != 0) {
+            val gain = s.volume / 100f
+            val mix = ChannelMixingAudioProcessor()
+            for (inCh in 1..2) {
+                val outCh = if (s.channels == 0) inCh else s.channels
+                mix.putChannelMixingMatrix(ChannelMixingMatrix.create(inCh, outCh).scaleBy(gain))
+            }
+            list += mix
+        }
+        if (s.sampleRate > 0) list += SonicAudioProcessor().apply { setOutputSampleRateHz(s.sampleRate) }
+        return list
+    }
+
+    /**
+     * Compresses one video into [out]. [clipMs] > 0 only encodes the first part (used by the quick test).
+     * Calls [onProgress] with 0..100 roughly every half second.
+     */
+    suspend fun export(
+        ctx: Context, src: Uri, plan: Plan, s: CompressionSettings, out: File,
+        handle: RunningExport? = null, clipMs: Long = 0, onProgress: (Int) -> Unit = {}
+    ): ExportOutcome = withContext(Dispatchers.Main) {
+        val h = handle ?: RunningExport(main)
+        h.stoppedReason?.let { return@withContext ExportOutcome.Stopped(it) }
+        val item = MediaItem.Builder().setUri(src).apply {
+            if (clipMs > 0) setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(clipMs).build())
+        }.build()
+        val videoEffects = ArrayList<Effect>()
+        if (plan.resize) videoEffects += Presentation.createForWidthAndHeight(plan.w, plan.h, Presentation.LAYOUT_SCALE_TO_FIT)
+        if (plan.dropFrames) videoEffects += FrameDropEffect.createDefaultFrameDropEffect(plan.fps)
+        val edited = EditedMediaItem.Builder(item)
+            .setRemoveAudio(s.removeAudio)
+            .setEffects(Effects(audioProcessors(s), videoEffects))
+            .build()
+        val composition = Composition.Builder(EditedMediaItemSequence(edited))
+            .setHdrMode(if (s.hdr == "sdr") Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL else Composition.HDR_MODE_KEEP_HDR)
+            .build()
+
+        val vset = VideoEncoderSettings.Builder()
+            .setBitrate(plan.videoBps)
+            .setBitrateMode(if (s.bitrateMode == "cbr") MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR else MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+        if (s.keyframeSec > 0) vset.setiFrameIntervalSeconds(s.keyframeSec.toFloat())
+        val enc = DefaultEncoderFactory.Builder(ctx)
+            .setVideoEncoderSelector(selector(s.encoder))
+            .setRequestedVideoEncoderSettings(vset.build())
+            .setEnableFallback(true)
+        if (!s.removeAudio && !plan.audioPassthrough) {
+            enc.setRequestedAudioEncoderSettings(AudioEncoderSettings.Builder().setBitrate(plan.audioBps).build())
+        }
+        out.parentFile?.mkdirs(); out.delete()
+
+        coroutineScope {
+            val holder = ProgressHolder()
+            val poll = launch {
+                while (isActive) {
+                    delay(500)
+                    val t = h.transformer ?: continue
+                    if (t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) onProgress(holder.progress)
+                }
+            }
+            val result = suspendCancellableCoroutine { cont ->
+                val tr = Transformer.Builder(ctx)
+                    .setVideoMimeType(when (s.codec) { "hevc" -> MimeTypes.VIDEO_H265; "av1" -> MimeTypes.VIDEO_AV1; else -> MimeTypes.VIDEO_H264 })
+                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                    .setEncoderFactory(enc.build())
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            if (cont.isActive) cont.resume(ExportOutcome.Ok(out))
+                        }
+                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                            if (cont.isActive) cont.resume(ExportOutcome.Failed(friendly(exportException)))
+                        }
+                    })
+                    .build()
+                h.transformer = tr
+                h.onStop = { reason -> if (cont.isActive) cont.resume(ExportOutcome.Stopped(reason)) }
+                cont.invokeOnCancellation { main.post { try { tr.cancel() } catch (_: Exception) {} } }
+                try { tr.start(composition, out.absolutePath) } catch (e: Exception) {
+                    if (cont.isActive) cont.resume(ExportOutcome.Failed(e.message ?: "Could not start"))
+                }
+            }
+            poll.cancel()
+            h.transformer = null
+            if (result !is ExportOutcome.Ok) out.delete()
+            result
+        }
+    }
+
+    private fun friendly(e: ExportException): String {
+        val code = e.errorCodeName
+        val base = when (e.errorCode) {
+            ExportException.ERROR_CODE_IO_FILE_NOT_FOUND, ExportException.ERROR_CODE_IO_NO_PERMISSION -> "Can't open the video (permission lost or file moved)"
+            ExportException.ERROR_CODE_DECODER_INIT_FAILED, ExportException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "This phone can't decode this video format"
+            ExportException.ERROR_CODE_ENCODER_INIT_FAILED, ExportException.ERROR_CODE_ENCODING_FORMAT_UNSUPPORTED -> "The encoder doesn't support these settings"
+            else -> e.message ?: "Compression failed"
+        }
+        return "$base ($code)"
+    }
+
+    fun isEncoderError(msg: String) = msg.contains("ENCOD") || msg.contains("encoder", true) || msg.contains("MUXING")
+}
