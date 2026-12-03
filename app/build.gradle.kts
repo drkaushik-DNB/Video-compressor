@@ -13,8 +13,9 @@ android {
         applicationId = "com.drkaushik.videocompressor"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0"
+        val run = (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInt()
+        versionCode = 100 + run
+        versionName = "2.0.$run"
     }
     buildTypes {
         release {

@@ -418,7 +418,7 @@ fun SettingsScreen(vm: AppViewModel) {
             SettingsGroup {
                 SettingRow("This phone's encoders", "${Codecs.encoders.size} found • see what your phone supports", onClick = { vm.screen = Screen.DEVICE })
                 Divider()
-                SettingRow("Video Compressor 2.0", "Made by Dr. Kaushik • works offline, no account, no watermark. Your videos never leave the phone.")
+                SettingRow("Video Compressor " + appVersion(LocalContext.current), "Made by Dr. Kaushik • works offline, no account, no watermark. Your videos never leave the phone.")
             }
             Spacer(Modifier.height(30.dp))
         }
@@ -453,3 +453,5 @@ fun DeviceScreen(vm: AppViewModel) {
 }
 
 private fun socName(): String = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE
+
+fun appVersion(ctx: android.content.Context): String = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }

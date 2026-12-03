@@ -32,7 +32,7 @@ object CrashLog {
     fun save(ctx: android.content.Context, where: String, e: Throwable) {
         try {
             val sw = java.io.StringWriter(); e.printStackTrace(java.io.PrintWriter(sw))
-            file(ctx).writeText("Video Compressor 2.x crash\n${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\n$where\n\n" + sw.toString().take(6000))
+            file(ctx).writeText("Video Compressor ${try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName } catch (_: Exception) { "" }} crash\n${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\n$where\n\n" + sw.toString().take(6000))
         } catch (_: Exception) {}
     }
     fun take(ctx: android.content.Context): String? {
