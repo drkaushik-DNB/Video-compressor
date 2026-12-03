@@ -106,7 +106,7 @@ object Exporter {
             .setRemoveAudio(s.removeAudio)
             .setEffects(Effects(audioProcessors(s), videoEffects))
             .build()
-        val composition = Composition.Builder(EditedMediaItemSequence(edited))
+        val composition = Composition.Builder(EditedMediaItemSequence.Builder().addItem(edited).build())
             .setHdrMode(if (s.hdr == "sdr") Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL else Composition.HDR_MODE_KEEP_HDR)
             .build()
 
