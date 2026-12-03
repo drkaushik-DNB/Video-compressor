@@ -165,9 +165,7 @@ object Exporter {
     @Volatile var bFramesSupported: Boolean? = null
         private set
 
-    private fun trySetBFrames(b: VideoEncoderSettings.Builder): Boolean = try {
-        b.javaClass.getMethod("setMaxBFrames", Int::class.javaPrimitiveType).invoke(b, 2); true
-    } catch (_: Throwable) { false }
+    private fun trySetBFrames(b: VideoEncoderSettings.Builder): Boolean = try { b.setMaxBFrames(2); true } catch (_: Throwable) { false }
 
     private fun friendly(e: ExportException): String {
         val code = e.errorCodeName
