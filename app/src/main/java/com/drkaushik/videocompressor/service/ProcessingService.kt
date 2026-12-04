@@ -289,7 +289,8 @@ class ProcessingService : Service() {
             notify(lines + tail, if (bt != null) (bt.fraction * 100).toInt() else p, title = title)
         }
         onProg(0)
-        var note: String? = null
+        var note: String? = if (s.rateControl == "size" && s.readable && plan.videoBps > Planner.plan(info, s.copy(readable = false), score).videoBps + 1000)
+            "Low-bitrate original – size raised to keep text readable" else null
         val par = Engine.parallel.value
         val useB = prefs.bFrames && par == 1
         var result = Exporter.exportSmart(this, uri, plan, s, tmp, handle, bFrames = useB, parallel = par, onProgress = onProg)
@@ -328,7 +329,7 @@ class ProcessingService : Service() {
         Engine.exports.remove(job.id)
         Engine.live.value = Engine.live.value - job.id
         val now = System.currentTimeMillis()
-        if (result is ExportOutcome.Ok && note == null && prefs.concurrency == 1) com.drkaushik.videocompressor.media.SpeedModel.learn(this, s, info, plan, now - t0)
+        if (result is ExportOutcome.Ok && (note == null || note.startsWith("Low-bitrate")) && prefs.concurrency == 1) com.drkaushik.videocompressor.media.SpeedModel.learn(this, s, info, plan, now - t0)
         when (result) {
             is ExportOutcome.Ok -> {
                 val bad = Output.validate(tmp, info.durMs)

@@ -133,6 +133,7 @@ fun describe(v: VideoInfo) = buildString {
 fun SelectionScreen(vm: AppViewModel) {
     val videos by vm.videos.collectAsState()
     val unchecked by vm.unchecked.collectAsState()
+    val cs by vm.settings.collectAsState()
     var filter by remember { mutableStateOf("all") }
     var sortMenu by remember { mutableStateOf(false) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { vm.addUris(it) }
@@ -177,6 +178,16 @@ fun SelectionScreen(vm: AppViewModel) {
                         Text(v.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (v.relDir.isNotEmpty()) Text(v.relDir, fontSize = 12.sp, color = Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (v.ok) describe(v) else (v.error ?: "Can't read"), fontSize = 13.sp, color = if (v.ok) Mute else Red)
+                        if (v.ok) {
+                            val p = com.drkaushik.videocompressor.media.Planner.plan(v, cs, null)
+                            val raised = cs.rateControl == "size" && cs.readable &&
+                                p.videoBps > com.drkaushik.videocompressor.media.Planner.plan(v, cs.copy(readable = false), null).videoBps + 1000
+                            val pct = if (v.size > 0) (p.estBytes * 100 / v.size).toInt() else 0
+                            val kbps = if (v.durMs > 0) v.size * 8 / v.durMs else 0   // original data rate (kbit/s)
+                            Text("Original ${if (kbps >= 1000) "%.1f Mbps".format(kbps / 1000.0) else "$kbps kbps"} → ~${fmtSize(p.estBytes)} ($pct%)",
+                                fontSize = 13.sp, color = Mute)
+                            if (raised) Text("Low-bitrate original – size raised to keep text readable", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color(0xFFB26A00))
+                        }
                     }
                     IconButton(onClick = { vm.remove(v.uri) }) { Icon(Icons.Outlined.Close, "Remove") }
                 }
