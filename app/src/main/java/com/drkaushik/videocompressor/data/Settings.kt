@@ -77,7 +77,7 @@ data class CompressionSettings(
             val c = if (hasHevc) "hevc" else "avc"
             return listOf(
                 CompressionSettings(presetName = "Smart auto", codec = c, encoder = "hw", rateControl = "smart", res = "720", audioKbps = 96),
-                CompressionSettings(presetName = "Lecture / slides 720p", codec = c, encoder = "hw", rateControl = "size", targetPercent = 25, targetMB = 0, res = "720", fps = 0, keyframeSec = 10, audioKbps = 64, channels = 1, readable = true),
+                CompressionSettings(presetName = "Lecture / slides 720p", codec = c, encoder = "hw", rateControl = "size", targetPercent = 15, targetMB = 0, res = "720", fps = 0, keyframeSec = 10, audioKbps = 64, channels = 1, readable = true),
                 CompressionSettings(presetName = "Lecture / slides 480p", codec = c, encoder = "hw", rateControl = "size", targetPercent = 12, targetMB = 0, res = "480", fps = 0, keyframeSec = 10, audioKbps = 64, channels = 1, readable = true),
                 CompressionSettings(presetName = "Maximum saving", codec = c, rateControl = "quality", quality = 35, res = "720", audioKbps = 96),
                 CompressionSettings(presetName = "Balanced", codec = c, rateControl = "quality", quality = 55, res = "1080", audioKbps = 128),
