@@ -360,7 +360,7 @@ private fun TimeStat(label: String, value: String, modifier: Modifier, color: Co
 fun statusColor(s: String) = when (s) { Status.DONE -> Green; Status.FAILED -> Red; Status.HELD -> Color(0xFFB26A00); else -> Mute }
 
 fun statusLine(j: JobEntity): String = when (j.status) {
-    Status.PENDING -> (if (j.priority > 0) "Next • " else "Waiting • ") + fmtSize(j.size)
+    Status.PENDING -> (if (j.priority > 0) "Next • " else if (j.priority < 0) "Runs alone at the end • " else "Waiting • ") + fmtSize(j.size)
     Status.HELD -> "On hold • ${fmtSize(j.size)}"
     Status.RUNNING -> "Starting…"
     Status.DONE -> {

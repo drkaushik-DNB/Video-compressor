@@ -55,6 +55,8 @@ object Engine {
     val note = MutableStateFlow<String?>(null)
     /** How many videos may run at once right now (lowered automatically after a stall). */
     val parallel = MutableStateFlow(1)
+    /** True while a video that got stuck alongside others is re-running on its own. */
+    @Volatile var solo = false
     internal val exports = ConcurrentHashMap<Long, RunningExport>()
 }
 
@@ -185,6 +187,7 @@ class ProcessingService : Service() {
         dao.resetRunning()
         doneCount = 0; savedBytes = 0
         Engine.parallel.value = Store.prefs(this).concurrency.coerceIn(1, 3)
+        Engine.solo = false
         do {
             val n = Store.prefs(this).concurrency.coerceIn(1, 3)
             if (Engine.parallel.value !in 1..n) Engine.parallel.value = n
@@ -199,14 +202,29 @@ class ProcessingService : Service() {
         while (!Engine.paused.value) {
             if (index >= Engine.parallel.value) return   // fewer videos at once after a stall
             if (!waitForConditions()) return
+            if (Engine.solo) { delay(5_000); continue }   // a stuck video is re-running alone
+            var wait = false
             val job = pick.withLock {
-                dao.nextPending()?.let { it.copy(status = Status.RUNNING, startedAt = System.currentTimeMillis(), attempts = it.attempts + 1) }?.also { dao.update(it) }
-            } ?: return
-            try { process(job) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
-                com.drkaushik.videocompressor.CrashLog.save(this, "Job ${job.name}", e)
-                Engine.exports.remove(job.id); Engine.live.value = Engine.live.value - job.id
-                dao.update(job.copy(status = Status.FAILED, error = "${e.javaClass.simpleName}: ${e.message ?: "unexpected error"}", finishedAt = System.currentTimeMillis()))
+                val next = dao.nextPending()
+                val take = if (next != null && next.priority < 0) {
+                    // Video that got stuck alongside others: start it only when nothing else is running.
+                    if (Engine.exports.isNotEmpty()) { wait = true; null }
+                    else { Engine.solo = true; next }
+                } else next
+                take?.let { it.copy(status = Status.RUNNING, startedAt = System.currentTimeMillis(), attempts = it.attempts + 1) }?.also { dao.update(it) }
             }
+            if (wait) { delay(5_000); continue }
+            if (job == null) return
+            try { runJob(job) } finally { if (job.priority < 0) Engine.solo = false }
+        }
+    }
+
+    private suspend fun runJob(job: JobEntity) {
+        val dao = App.instance.db.jobs()
+        try { process(job) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
+            com.drkaushik.videocompressor.CrashLog.save(this, "Job ${job.name}", e)
+            Engine.exports.remove(job.id); Engine.live.value = Engine.live.value - job.id
+            dao.update(job.copy(status = Status.FAILED, error = "${e.javaClass.simpleName}: ${e.message ?: "unexpected error"}", finishedAt = System.currentTimeMillis()))
         }
     }
 
@@ -275,12 +293,20 @@ class ProcessingService : Service() {
         val par = Engine.parallel.value
         val useB = prefs.bFrames && par == 1
         var result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = useB, parallel = par, onProgress = onProg)
+        if (result is ExportOutcome.Stopped && result.reason == Exporter.STALLED && !Engine.paused.value
+            && job.priority >= 0 && Engine.exports.keys.any { it != job.id }) {
+            // Got stuck while other videos were running: move it to the end of the queue to run alone,
+            // and keep the rest of the batch going at full speed.
+            tmp.delete()
+            Engine.exports.remove(job.id)
+            Engine.live.value = Engine.live.value - job.id
+            Engine.note.value = "\"${job.name}\" got stuck alongside other videos – it will run on its own at the end. The rest continue ${Engine.parallel.value} at a time."
+            dao.update(job.copy(status = Status.PENDING, priority = -1, startedAt = 0, finishedAt = 0,
+                note = "Got stuck alongside other videos – ran on its own"))
+            return
+        }
         if (result is ExportOutcome.Stopped && result.reason == Exporter.STALLED && !Engine.paused.value) {
             note = "Stalled – restarted automatically"
-            if (Engine.parallel.value > 1) {
-                Engine.parallel.value = Engine.parallel.value - 1
-                Engine.note.value = "A video got stuck with several running at once – now running ${Engine.parallel.value} at a time for this batch."
-            }
             retrying("Attempt 2 – no progress for 4 minutes, restarted without B-frames")
             handle.stoppedReason = null
             result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = false, parallel = par, onProgress = onProg)
