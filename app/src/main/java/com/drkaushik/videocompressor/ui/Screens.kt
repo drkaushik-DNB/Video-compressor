@@ -32,6 +32,9 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.VerticalAlignTop
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.Sort
@@ -187,7 +190,7 @@ data class BatchTime(val done: Int, val total: Int, val fraction: Float, val ela
 
 /** Time estimate for the whole active batch: media processed so far ÷ time spent = speed, then remaining media ÷ speed. */
 fun batchTime(active: List<JobEntity>, live: Map<Long, Engine.Live>, now: Long): BatchTime {
-    val finished = active.filter { it.status != Status.PENDING && it.status != Status.RUNNING }
+    val finished = active.filter { it.status != Status.PENDING && it.status != Status.RUNNING && it.status != Status.HELD }
     // wall-clock time spent compressing: overlapping videos (several at once) count once, pauses don't count
     val spans = ArrayList<Pair<Long, Long>>()
     finished.filter { it.startedAt > 0 && it.finishedAt > it.startedAt }.forEach { spans += it.startedAt to it.finishedAt }
@@ -201,7 +204,7 @@ fun batchTime(active: List<JobEntity>, live: Map<Long, Engine.Live>, now: Long):
     val elapsedS = elapsedMs / 1000
     val doneMedia = finished.filter { it.status == Status.DONE || it.status == Status.SKIPPED }.sumOf { it.durMs }.toDouble()
     val liveMedia = active.sumOf { j -> live[j.id]?.let { j.durMs * it.progress / 100.0 } ?: 0.0 }
-    val leftMedia = active.filter { it.status == Status.PENDING }.sumOf { it.durMs } +
+    val leftMedia = active.filter { it.status == Status.PENDING || it.status == Status.HELD }.sumOf { it.durMs } +
         active.sumOf { j -> live[j.id]?.let { j.durMs * (100 - it.progress) / 100.0 }?.toLong() ?: 0L }
     val totalMedia = active.sumOf { it.durMs }.coerceAtLeast(1)
     val timedDoneMedia = finished.filter { (it.status == Status.DONE || it.status == Status.SKIPPED) && it.startedAt > 0 && it.finishedAt > it.startedAt }.sumOf { it.durMs }.toDouble()
@@ -227,8 +230,8 @@ fun QueueScreen(vm: AppViewModel) {
     val note by Engine.note.collectAsState()
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     androidx.compose.runtime.LaunchedEffect(running) { while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
-    val activeBatches = jobs.filter { it.status == Status.PENDING || it.status == Status.RUNNING }.map { it.batchId }.toSet()
-    val active = jobs.filter { it.batchId in activeBatches }.sortedWith(compareBy({ it.batchId }, { it.position }))
+    val activeBatches = jobs.filter { it.status == Status.PENDING || it.status == Status.RUNNING || it.status == Status.HELD }.map { it.batchId }.toSet()
+    val active = jobs.filter { it.batchId in activeBatches }.sortedWith(compareBy({ order(it) }, { -it.priority }, { it.batchId }, { it.position }))
     val failedAll = jobs.count { it.status == Status.FAILED }
     val bt = batchTime(active, live, now)
     val timeFmt = SimpleDateFormat("h:mm a", Locale.getDefault())
@@ -264,7 +267,7 @@ fun QueueScreen(vm: AppViewModel) {
                         note?.let { Text(it, color = Red, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
                         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp)
-                            if (active.any { it.status == Status.PENDING || it.status == Status.RUNNING }) {
+                            if (active.any { it.status == Status.PENDING || it.status == Status.RUNNING || it.status == Status.HELD }) {
                                 if (running) OutlinedButton(onClick = { vm.pause() }, contentPadding = pad, modifier = Modifier.height(36.dp)) { Text("Pause", fontSize = 14.sp) }
                                 else Button(onClick = { vm.resume() }, contentPadding = pad, modifier = Modifier.height(36.dp)) { Text("Resume", fontSize = 14.sp) }
                                 OutlinedButton(onClick = { vm.cancelAll() }, contentPadding = pad, modifier = Modifier.height(36.dp)) { Text("Cancel all", fontSize = 14.sp) }
@@ -290,6 +293,7 @@ fun QueueScreen(vm: AppViewModel) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(j.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             Text("${l.progress}%", fontWeight = FontWeight.Bold, color = Blue, fontSize = 14.sp)
+                            IconButton(onClick = { vm.hold(j) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.PauseCircle, "Hold this video", Modifier.size(22.dp)) }
                             IconButton(onClick = { vm.skip(j.id) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.SkipNext, "Skip", Modifier.size(20.dp)) }
                         }
                         Box(Modifier.padding(end = 10.dp)) { NeonProgress(l.progress / 100f, barHeight = 9.dp, active = running) }
@@ -310,13 +314,31 @@ fun QueueScreen(vm: AppViewModel) {
                         Text(statusLine(j) + if (j.status == Status.PENDING && bt.speed != null && j.durMs > 0) " • about ${fmtLong((j.durMs / 1000.0 / bt.speed).toLong())}" else "",
                             fontSize = 12.sp, color = statusColor(j.status), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (j.status == Status.FAILED) IconButton(onClick = { vm.retry(j.id) }) { Icon(Icons.Outlined.Refresh, "Retry") }
+                    when (j.status) {
+                        Status.PENDING -> {
+                            IconButton(onClick = { vm.doNext(j) }, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.VerticalAlignTop, "Do next", Modifier.size(22.dp)) }
+                            IconButton(onClick = { vm.hold(j) }, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.PauseCircle, "Hold", Modifier.size(22.dp)) }
+                        }
+                        Status.HELD -> {
+                            IconButton(onClick = { vm.doNext(j) }, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.VerticalAlignTop, "Do next", Modifier.size(22.dp)) }
+                            IconButton(onClick = { vm.resumeHeld(j) }, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.PlayCircle, "Resume", Modifier.size(22.dp), tint = Blue) }
+                        }
+                        Status.FAILED -> IconButton(onClick = { vm.retry(j.id) }) { Icon(Icons.Outlined.Refresh, "Retry") }
+                        else -> {}
+                    }
                 }
                 Divider()
+            }
+            if (active.any { it.status == Status.PENDING || it.status == Status.HELD }) item {
+                Text("⏸ Hold sets a video aside (a running one restarts later) • ▶ Resume puts it back at the end • ⤒ Do next moves it to the front",
+                    fontSize = 11.sp, color = Mute, modifier = Modifier.padding(vertical = 8.dp))
             }
         }
     }
 }
+
+/** Queue order: running, then waiting (Do next first), then held, then finished. */
+private fun order(j: JobEntity) = when (j.status) { Status.RUNNING -> 0; Status.PENDING -> 1; Status.HELD -> 2; else -> 3 }
 
 @Composable
 private fun MiniStat(label: String, value: String, modifier: Modifier, color: Color = Color.Unspecified) {
@@ -334,10 +356,11 @@ private fun TimeStat(label: String, value: String, modifier: Modifier, color: Co
     }
 }
 
-fun statusColor(s: String) = when (s) { Status.DONE -> Green; Status.FAILED -> Red; else -> Mute }
+fun statusColor(s: String) = when (s) { Status.DONE -> Green; Status.FAILED -> Red; Status.HELD -> Color(0xFFB26A00); else -> Mute }
 
 fun statusLine(j: JobEntity): String = when (j.status) {
-    Status.PENDING -> "Waiting • ${fmtSize(j.size)}"
+    Status.PENDING -> (if (j.priority > 0) "Next • " else "Waiting • ") + fmtSize(j.size)
+    Status.HELD -> "On hold • ${fmtSize(j.size)}"
     Status.RUNNING -> "Starting…"
     Status.DONE -> {
         val pct = if (j.size > 0) ((1 - j.outSize.toDouble() / j.size) * 100).roundToInt() else 0
@@ -355,7 +378,7 @@ fun HistoryScreen(vm: AppViewModel) {
     val jobs by vm.jobs.collectAsState()
     var filter by remember { mutableStateOf("all") }
     var confirmClear by remember { mutableStateOf(false) }
-    val finished = jobs.filter { it.status != Status.PENDING && it.status != Status.RUNNING }.sortedByDescending { it.finishedAt }
+    val finished = jobs.filter { it.status != Status.PENDING && it.status != Status.RUNNING && it.status != Status.HELD }.sortedByDescending { it.finishedAt }
     val shown = finished.filter { filter == "all" || it.status == filter }
     val ctx = LocalContext.current
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->

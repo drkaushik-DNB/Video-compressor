@@ -17,6 +17,7 @@ class App : Application() {
             prev?.uncaughtException(t, e)
         }
         db = Room.databaseBuilder(this, AppDb::class.java, "videocompressor.db")
+            .addMigrations(com.drkaushik.videocompressor.data.MIGRATION_1_2)
             .fallbackToDestructiveMigration()
             .build()
     }

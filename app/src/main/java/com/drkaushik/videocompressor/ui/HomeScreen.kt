@@ -173,7 +173,7 @@ private fun PickButton(icon: androidx.compose.ui.graphics.vector.ImageVector, te
 private fun Dashboard(vm: AppViewModel, jobs: List<com.drkaushik.videocompressor.data.JobEntity>, running: Boolean, showSaved: Boolean) {
     val done = jobs.filter { it.status == Status.DONE }
     val failed = jobs.count { it.status == Status.FAILED }
-    val pending = jobs.count { it.status == Status.PENDING || it.status == Status.RUNNING }
+    val pending = jobs.count { it.status == Status.PENDING || it.status == Status.RUNNING || it.status == Status.HELD }
     val orig = done.sumOf { it.size }; val out = done.sumOf { it.outSize }
     BigCard {
         Row {

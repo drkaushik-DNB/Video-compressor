@@ -2,6 +2,7 @@ package com.drkaushik.videocompressor.data
 
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.PrimaryKey
@@ -17,6 +18,7 @@ object Status {
     const val FAILED = "FAILED"
     const val SKIPPED = "SKIPPED"
     const val CANCELLED = "CANCELLED"
+    const val HELD = "HELD"
 }
 
 @Entity(tableName = "jobs")
@@ -44,7 +46,8 @@ data class JobEntity(
     val note: String? = null,
     val startedAt: Long = 0,
     val finishedAt: Long = 0,
-    val attempts: Int = 0
+    val attempts: Int = 0,
+    @ColumnInfo(defaultValue = "0") val priority: Int = 0
 )
 
 @Entity(tableName = "presets")
@@ -62,7 +65,7 @@ interface JobDao {
     @Query("SELECT * FROM jobs")
     suspend fun allNow(): List<JobEntity>
 
-    @Query("SELECT * FROM jobs WHERE status = 'PENDING' ORDER BY batchId ASC, position ASC LIMIT 1")
+    @Query("SELECT * FROM jobs WHERE status = 'PENDING' ORDER BY priority DESC, batchId ASC, position ASC LIMIT 1")
     suspend fun nextPending(): JobEntity?
 
     @Query("SELECT * FROM jobs WHERE id = :id")
@@ -77,7 +80,7 @@ interface JobDao {
     @Query("UPDATE jobs SET status = 'PENDING' WHERE status = 'RUNNING'")
     suspend fun resetRunning()
 
-    @Query("UPDATE jobs SET status = 'CANCELLED', finishedAt = :now WHERE status = 'PENDING'")
+    @Query("UPDATE jobs SET status = 'CANCELLED', finishedAt = :now WHERE status IN ('PENDING','HELD')")
     suspend fun cancelPending(now: Long)
 
     @Query("UPDATE jobs SET status = 'PENDING', error = NULL WHERE status = 'FAILED'")
@@ -94,6 +97,18 @@ interface JobDao {
 
     @Query("DELETE FROM jobs WHERE status IN ('DONE','FAILED','SKIPPED','CANCELLED')")
     suspend fun clearHistory()
+
+    @Query("UPDATE jobs SET status = 'HELD' WHERE id = :id AND status = 'PENDING'")
+    suspend fun hold(id: Long)
+
+    @Query("UPDATE jobs SET status = 'PENDING', priority = 0, position = (SELECT IFNULL(MAX(position), 0) + 1 FROM jobs WHERE batchId = :batchId) WHERE id = :id")
+    suspend fun resumeHeld(id: Long, batchId: Long)
+
+    @Query("UPDATE jobs SET priority = (SELECT IFNULL(MAX(priority), 0) + 1 FROM jobs) WHERE id = :id")
+    suspend fun doNext(id: Long)
+
+    @Query("SELECT COUNT(*) FROM jobs WHERE status = 'HELD'")
+    suspend fun heldCount(): Int
 
     @Query("UPDATE jobs SET outUri = NULL WHERE id = :id")
     suspend fun clearOutput(id: Long)
@@ -114,7 +129,13 @@ interface PresetDao {
     suspend fun delete(id: Long)
 }
 
-@Database(entities = [JobEntity::class, PresetEntity::class], version = 1, exportSchema = false)
+val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE jobs ADD COLUMN priority INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [JobEntity::class, PresetEntity::class], version = 2, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun jobs(): JobDao
     abstract fun presets(): PresetDao

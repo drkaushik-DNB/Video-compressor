@@ -59,7 +59,7 @@ object Engine {
 class ProcessingService : Service() {
 
     companion object {
-        const val START = "start"; const val PAUSE = "pause"; const val SKIP = "skip"; const val CANCEL = "cancel"
+        const val START = "start"; const val PAUSE = "pause"; const val SKIP = "skip"; const val CANCEL = "cancel"; const val HOLD = "hold"
         private const val CH = "processing"; private const val CH_DONE = "done"; private const val NID = 7; private const val NID_DONE = 8
 
         fun send(ctx: Context, action: String, jobId: Long = -1) {
@@ -105,6 +105,7 @@ class ProcessingService : Service() {
             }
             PAUSE -> pauseAll()
             SKIP -> { val id = intent.getLongExtra("job", -1); Engine.exports[id]?.stop(Status.SKIPPED) }
+            HOLD -> { val id = intent.getLongExtra("job", -1); Engine.exports[id]?.stop(Status.HELD) }
             CANCEL -> cancelAll()
             else -> if (!Engine.running.value) stopSelf()
         }
@@ -301,7 +302,7 @@ class ProcessingService : Service() {
             is ExportOutcome.Failed -> dao.update(job.copy(status = Status.FAILED, error = result.message, note = note, finishedAt = now))
             is ExportOutcome.Stopped -> {
                 val st = if (result.reason == Exporter.STALLED) Status.PENDING else result.reason
-                dao.update(job.copy(status = st, finishedAt = if (st == Status.PENDING) 0 else now))
+                dao.update(job.copy(status = st, finishedAt = if (st == Status.PENDING || st == Status.HELD) 0 else now))
             }
         }
     }
@@ -328,7 +329,9 @@ class ProcessingService : Service() {
         wake?.let { if (it.isHeld) it.release() }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         val pending = App.instance.db.jobs().pendingCount()
+        val held = App.instance.db.jobs().heldCount()
         val text = when {
+            !Engine.paused.value && held > 0 -> "Finished the queue · $held videos on hold. Open the app to resume them."
             Engine.paused.value && pending > 0 -> "Paused – $pending videos waiting. Open the app to resume."
             doneCount > 0 -> "Finished $doneCount videos · saved ${fmtSize(savedBytes)}"
             else -> null

@@ -197,6 +197,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun resume() { Engine.note.value = null; ProcessingService.send(ctx, ProcessingService.START) }
     fun pause() = ProcessingService.send(ctx, ProcessingService.PAUSE)
     fun skip(id: Long) = ProcessingService.send(ctx, ProcessingService.SKIP, id)
+    /** Hold a video: a running one is stopped (restarts later), a waiting one is set aside. */
+    fun hold(j: JobEntity) {
+        if (j.status == Status.RUNNING) ProcessingService.send(ctx, ProcessingService.HOLD, j.id)
+        else viewModelScope.launch { db.jobs().hold(j.id) }
+    }
+    /** Resume a held video: it goes back in at the end of the queue. */
+    fun resumeHeld(j: JobEntity) = viewModelScope.launch { db.jobs().resumeHeld(j.id, j.batchId); if (!Engine.running.value) resume() }
+    /** Move a waiting video to the front of the queue. */
+    fun doNext(j: JobEntity) = viewModelScope.launch {
+        if (j.status == Status.HELD) db.jobs().resumeHeld(j.id, j.batchId)
+        db.jobs().doNext(j.id)
+        if (!Engine.running.value) resume()
+    }
     fun cancelAll() {
         if (Engine.running.value) ProcessingService.send(ctx, ProcessingService.CANCEL)
         else viewModelScope.launch { db.jobs().cancelPending(System.currentTimeMillis()) }
