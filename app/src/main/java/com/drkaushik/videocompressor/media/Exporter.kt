@@ -129,17 +129,17 @@ object Exporter {
         coroutineScope {
             val holder = ProgressHolder()
             var lastProgress = -1
-            var lastChange = System.currentTimeMillis()
+            var stillTicks = 0      // counts only while the app is actually running (a frozen app doesn't tick)
             val poll = launch {
                 while (isActive) {
                     delay(500)
                     val t = h.transformer ?: continue
                     if (t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
                         onProgress(holder.progress)
-                        if (holder.progress != lastProgress) { lastProgress = holder.progress; lastChange = System.currentTimeMillis() }
-                    }
-                    // Stall watchdog: no progress for 10 minutes → stop and report, so the queue can retry
-                    if (System.currentTimeMillis() - lastChange > STALL_MS) {
+                        if (holder.progress != lastProgress) { lastProgress = holder.progress; stillTicks = 0 } else stillTicks++
+                    } else stillTicks++
+                    // Stall watchdog: no progress for 4 minutes of running time → stop and report, so the queue can retry
+                    if (stillTicks * 500L > STALL_MS) {
                         h.stoppedReason = STALLED
                         main.post { try { t.cancel() } catch (_: Exception) {} }
                         h.onStop?.invoke(STALLED)
