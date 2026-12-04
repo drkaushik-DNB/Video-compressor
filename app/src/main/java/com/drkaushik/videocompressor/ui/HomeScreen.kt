@@ -308,7 +308,7 @@ private fun VideoTab(vm: AppViewModel, s: CompressionSettings, sel: List<VideoIn
             if (one != null) {
                 val maxMB = (one.size / 1_048_576.0).coerceAtLeast(1.0)
                 val cur = if (s.targetMB > 0) s.targetMB.toDouble() else maxMB * s.targetPercent / 100
-                SectionTitle("Target Size", trailing = "%.1f MB".format(cur))
+                SectionTitle("Target Size", trailing = "%.1f MB · %d%%".format(cur, (cur / maxMB * 100).roundToInt()))
                 Slider(value = (cur / maxMB).toFloat().coerceIn(0.03f, 1f), onValueChange = { f -> vm.edit { it.copy(targetMB = 0, targetPercent = (f * 100).roundToInt().coerceIn(3, 100)) } }, valueRange = 0.03f..1f)
             } else {
                 SectionTitle("Target Size", trailing = if (s.targetMB > 0) "${s.targetMB} MB each" else "${s.targetPercent}% of original")
