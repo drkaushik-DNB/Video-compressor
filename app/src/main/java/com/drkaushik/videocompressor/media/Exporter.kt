@@ -45,14 +45,15 @@ sealed class ExportOutcome {
     data class Stopped(val reason: String) : ExportOutcome()   // skip, pause, cancel
 }
 
-/** A running export that can be stopped from anywhere. */
-class RunningExport internal constructor(private val main: Handler) {
+/** A running export that can be stopped from anywhere. Each export runs on its own thread. */
+class RunningExport internal constructor(@Suppress("UNUSED_PARAMETER") unused: Handler? = null) {
     @Volatile internal var transformer: Transformer? = null
+    @Volatile internal var handler: Handler? = null
     @Volatile internal var onStop: ((String) -> Unit)? = null
     @Volatile var stoppedReason: String? = null
     fun stop(reason: String) {
         stoppedReason = reason
-        main.post { try { transformer?.cancel() } catch (_: Exception) {} }
+        handler?.post { try { transformer?.cancel() } catch (_: Exception) {} }
         onStop?.invoke(reason)
     }
 }
@@ -94,10 +95,10 @@ object Exporter {
      */
     suspend fun export(
         ctx: Context, src: Uri, plan: Plan, s: CompressionSettings, out: File,
-        handle: RunningExport? = null, clipMs: Long = 0, bFrames: Boolean = false, onProgress: (Int) -> Unit = {}
-    ): ExportOutcome = withContext(Dispatchers.Main) {
-        val h = handle ?: RunningExport(main)
-        h.stoppedReason?.let { return@withContext ExportOutcome.Stopped(it) }
+        handle: RunningExport? = null, clipMs: Long = 0, bFrames: Boolean = false, parallel: Int = 1, onProgress: (Int) -> Unit = {}
+    ): ExportOutcome {
+        val h = handle ?: RunningExport()
+        h.stoppedReason?.let { return ExportOutcome.Stopped(it) }
         val item = MediaItem.Builder().setUri(src).apply {
             if (clipMs > 0) setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(clipMs).build())
         }.build()
@@ -117,6 +118,8 @@ object Exporter {
             .setBitrateMode(if (s.bitrateMode == "cbr") MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR else MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
         if (s.keyframeSec > 0) vset.setiFrameIntervalSeconds(s.keyframeSec.toFloat())
         if (bFrames) bFramesSupported = trySetBFrames(vset)
+        // priority 1 = background job; a high but finite operating rate avoids two "as fast as possible" jobs overloading the encoder
+        if (parallel > 1) try { vset.setEncoderPerformanceParameters(240, 1) } catch (_: Throwable) {}
         val enc = DefaultEncoderFactory.Builder(ctx)
             .setVideoEncoderSelector(selector(s.encoder))
             .setRequestedVideoEncoderSettings(vset.build())
@@ -126,62 +129,65 @@ object Exporter {
         }
         out.parentFile?.mkdirs(); out.delete()
 
-        coroutineScope {
-            val holder = ProgressHolder()
-            var lastProgress = -1
-            var stillTicks = 0      // counts only while the app is actually running (a frozen app doesn't tick)
-            val poll = launch {
-                while (isActive) {
-                    delay(500)
-                    val t = h.transformer ?: continue
-                    if (t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
-                        onProgress(holder.progress)
-                        if (holder.progress != lastProgress) { lastProgress = holder.progress; stillTicks = 0 } else stillTicks++
-                    } else stillTicks++
-                    // Stall watchdog: no progress for 4 minutes of running time → stop and report, so the queue can retry
-                    if (stillTicks * 500L > STALL_MS) {
-                        h.stoppedReason = STALLED
-                        main.post { try { t.cancel() } catch (_: Exception) {} }
-                        h.onStop?.invoke(STALLED)
-                        break
+        // Own thread per export: video work never waits for the screen (animations) or for the other video.
+        val thread = android.os.HandlerThread("export-" + out.name).apply { start() }
+        val th = Handler(thread.looper)
+        h.handler = th
+        try {
+            val result = suspendCancellableCoroutine<ExportOutcome> { cont ->
+                fun finish(o: ExportOutcome) { if (cont.isActive) cont.resume(o) }
+                h.onStop = { reason -> finish(ExportOutcome.Stopped(reason)) }
+                cont.invokeOnCancellation { th.post { try { h.transformer?.cancel() } catch (_: Exception) {} } }
+                th.post {
+                    val tr = try {
+                        Transformer.Builder(ctx)
+                            .setLooper(thread.looper)
+                            .setVideoMimeType(when (s.codec) { "hevc" -> MimeTypes.VIDEO_H265; "av1" -> MimeTypes.VIDEO_AV1; else -> MimeTypes.VIDEO_H264 })
+                            .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                            .setEncoderFactory(enc.build())
+                            // our own stall watchdog handles real freezes; the engine's 10 s limit is too strict when several videos run at once
+                            .setMaxDelayBetweenMuxerSamplesMs(androidx.media3.common.C.TIME_UNSET)
+                            .addListener(object : Transformer.Listener {
+                                override fun onCompleted(composition: Composition, exportResult: ExportResult) = finish(ExportOutcome.Ok(out))
+                                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) =
+                                    finish(ExportOutcome.Failed(friendly(exportException)))
+                            })
+                            .build()
+                    } catch (e: Exception) { finish(ExportOutcome.Failed(e.message ?: "Could not start")); return@post }
+                    h.transformer = tr
+                    if (h.stoppedReason != null) { finish(ExportOutcome.Stopped(h.stoppedReason!!)); return@post }
+                    try { tr.start(composition, out.absolutePath) } catch (e: Exception) { finish(ExportOutcome.Failed(e.message ?: "Could not start")); return@post }
+                    val holder = ProgressHolder()
+                    var lastProgress = -1
+                    var stillTicks = 0      // counts only while the app is running (a frozen app doesn't tick)
+                    val poll = object : Runnable {
+                        override fun run() {
+                            if (!cont.isActive) return
+                            if (tr.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                                onProgress(holder.progress)
+                                if (holder.progress != lastProgress) { lastProgress = holder.progress; stillTicks = 0 } else stillTicks++
+                            } else stillTicks++
+                            if (stillTicks * 500L > STALL_MS) {           // no progress for 4 minutes of running time
+                                h.stoppedReason = STALLED
+                                try { tr.cancel() } catch (_: Exception) {}
+                                finish(ExportOutcome.Stopped(STALLED))
+                                return
+                            }
+                            th.postDelayed(this, 500)
+                        }
                     }
+                    th.postDelayed(poll, 500)
                 }
             }
-            val result = suspendCancellableCoroutine { cont ->
-                val tr = Transformer.Builder(ctx)
-                    .setVideoMimeType(when (s.codec) { "hevc" -> MimeTypes.VIDEO_H265; "av1" -> MimeTypes.VIDEO_AV1; else -> MimeTypes.VIDEO_H264 })
-                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                    .setEncoderFactory(enc.build())
-                    // our own 10-minute stall watchdog handles real freezes; the engine's 10 s limit is too strict when several videos run at once
-                    .setMaxDelayBetweenMuxerSamplesMs(androidx.media3.common.C.TIME_UNSET)
-                    .addListener(object : Transformer.Listener {
-                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                            if (cont.isActive) cont.resume(ExportOutcome.Ok(out))
-                        }
-                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                            if (cont.isActive) cont.resume(ExportOutcome.Failed(friendly(exportException)))
-                        }
-                    })
-                    .build()
-                h.transformer = tr
-                h.onStop = { reason -> if (cont.isActive) cont.resume(ExportOutcome.Stopped(reason)) }
-                cont.invokeOnCancellation { main.post { try { tr.cancel() } catch (_: Exception) {} } }
-                try { tr.start(composition, out.absolutePath) } catch (e: Exception) {
-                    if (cont.isActive) cont.resume(ExportOutcome.Failed(e.message ?: "Could not start"))
-                }
-            }
-            poll.cancel()
-            h.transformer = null
             if (result !is ExportOutcome.Ok) out.delete()
-            result
+            return result
+        } finally {
+            h.transformer = null
+            h.handler = null
+            th.removeCallbacksAndMessages(null)
+            thread.quitSafely()
         }
     }
-
-    /** True when the installed Media3 version lets us ask for B-frames. */
-    @Volatile var bFramesSupported: Boolean? = null
-        private set
-
-    private fun trySetBFrames(b: VideoEncoderSettings.Builder): Boolean = try { b.setMaxBFrames(2); true } catch (_: Throwable) { false }
 
     private fun friendly(e: ExportException): String {
         val code = e.errorCodeName

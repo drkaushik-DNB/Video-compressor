@@ -195,6 +195,7 @@ class ProcessingService : Service() {
 
     private suspend fun worker(index: Int) {
         val dao = App.instance.db.jobs()
+        if (index > 0) delay(20_000L * index)   // stagger starts so videos don't grab the hardware at the same moment
         while (!Engine.paused.value) {
             if (index >= Engine.parallel.value) return   // fewer videos at once after a stall
             if (!waitForConditions()) return
@@ -252,7 +253,7 @@ class ProcessingService : Service() {
             pauseAll(); return
         }
         val tmp = File(work, "job_${job.id}.mp4")
-        val handle = RunningExport(android.os.Handler(android.os.Looper.getMainLooper()))
+        val handle = RunningExport()
         Engine.exports[job.id] = handle
         var t0 = System.currentTimeMillis()
         var retryNote: String? = null
@@ -271,7 +272,9 @@ class ProcessingService : Service() {
         }
         onProg(0)
         var note: String? = null
-        var result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = prefs.bFrames, onProgress = onProg)
+        val par = Engine.parallel.value
+        val useB = prefs.bFrames && par == 1
+        var result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = useB, parallel = par, onProgress = onProg)
         if (result is ExportOutcome.Stopped && result.reason == Exporter.STALLED && !Engine.paused.value) {
             note = "Stalled – restarted automatically"
             if (Engine.parallel.value > 1) {
@@ -280,21 +283,21 @@ class ProcessingService : Service() {
             }
             retrying("Attempt 2 – no progress for 4 minutes, restarted without B-frames")
             handle.stoppedReason = null
-            result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = false, onProgress = onProg)
+            result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = false, parallel = par, onProgress = onProg)
             if (result is ExportOutcome.Stopped && result.reason == Exporter.STALLED)
                 result = ExportOutcome.Failed("Stalled twice (no progress for 4 minutes). Allow the app to run in the background, then tap Retry.")
         }
-        if (result is ExportOutcome.Failed && prefs.bFrames && Exporter.bFramesSupported == true && !Engine.paused.value) {
+        if (result is ExportOutcome.Failed && useB && Exporter.bFramesSupported == true && !Engine.paused.value) {
             note = "Retried without B-frames (first try: ${result.message})"
             retrying("Attempt 2 – retrying without B-frames: ${result.message}")
-            result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = false, onProgress = onProg)
+            result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = false, parallel = par, onProgress = onProg)
         }
         if (result is ExportOutcome.Failed && (s.encoder != "auto" || s.codec != "avc") && !Engine.paused.value) {
             // Safe fallback: H.264 with the phone's default encoder.
             note = "Retried with H.264 (first try: ${result.message})"
             retrying("Retrying with H.264: ${result.message}")
             val safe = s.copy(codec = "avc", encoder = "auto", bitrateMode = "vbr")
-            result = Exporter.export(this, uri, Planner.plan(info, safe, score), safe, tmp, handle, onProgress = onProg)
+            result = Exporter.export(this, uri, Planner.plan(info, safe, score), safe, tmp, handle, parallel = par, onProgress = onProg)
         }
         Engine.exports.remove(job.id)
         Engine.live.value = Engine.live.value - job.id
