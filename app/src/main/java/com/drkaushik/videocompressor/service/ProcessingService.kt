@@ -47,7 +47,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Live state shared with the screens. */
 object Engine {
-    data class Live(val jobId: Long, val name: String, val progress: Int, val elapsedS: Long, val etaS: Long)
+    data class Live(val jobId: Long, val name: String, val progress: Int, val elapsedS: Long, val etaS: Long, val note: String? = null)
     val running = MutableStateFlow(false)
     val paused = MutableStateFlow(false)
     val waiting = MutableStateFlow<String?>(null)
@@ -249,11 +249,13 @@ class ProcessingService : Service() {
         val tmp = File(work, "job_${job.id}.mp4")
         val handle = RunningExport(android.os.Handler(android.os.Looper.getMainLooper()))
         Engine.exports[job.id] = handle
-        val t0 = System.currentTimeMillis()
+        var t0 = System.currentTimeMillis()
+        var retryNote: String? = null
+        fun retrying(why: String) { retryNote = why; t0 = System.currentTimeMillis() }
         val onProg: (Int) -> Unit = { p ->
             val el = (System.currentTimeMillis() - t0) / 1000
             val eta = if (p > 1) el * (100 - p) / p else 0
-            Engine.live.value = Engine.live.value + (job.id to Engine.Live(job.id, job.name, p, el, eta))
+            Engine.live.value = Engine.live.value + (job.id to Engine.Live(job.id, job.name, p, el, eta, retryNote))
             val bt = overall()
             val lines = Engine.live.value.values.sortedBy { it.jobId }.joinToString("\n") { l ->
                 "${l.name} · ${l.progress}%" + (if (l.etaS > 0) " · ${fmtTime(l.etaS)} left" else "")
@@ -267,6 +269,7 @@ class ProcessingService : Service() {
         var result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = prefs.bFrames, onProgress = onProg)
         if (result is ExportOutcome.Stopped && result.reason == Exporter.STALLED && !Engine.paused.value) {
             note = "Stalled for 10 minutes – restarted automatically"
+            retrying("Attempt 2 – no progress for 10 minutes, restarted")
             handle.stoppedReason = null
             result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = prefs.bFrames, onProgress = onProg)
             if (result is ExportOutcome.Stopped && result.reason == Exporter.STALLED)
@@ -274,11 +277,13 @@ class ProcessingService : Service() {
         }
         if (result is ExportOutcome.Failed && prefs.bFrames && Exporter.bFramesSupported == true && !Engine.paused.value) {
             note = "Retried without B-frames (first try: ${result.message})"
+            retrying("Attempt 2 – retrying without B-frames: ${result.message}")
             result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = false, onProgress = onProg)
         }
         if (result is ExportOutcome.Failed && (s.encoder != "auto" || s.codec != "avc") && !Engine.paused.value) {
             // Safe fallback: H.264 with the phone's default encoder.
             note = "Retried with H.264 (first try: ${result.message})"
+            retrying("Retrying with H.264: ${result.message}")
             val safe = s.copy(codec = "avc", encoder = "auto", bitrateMode = "vbr")
             result = Exporter.export(this, uri, Planner.plan(info, safe, score), safe, tmp, handle, onProgress = onProg)
         }

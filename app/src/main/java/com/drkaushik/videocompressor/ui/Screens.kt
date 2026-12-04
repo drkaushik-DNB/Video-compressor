@@ -297,6 +297,7 @@ fun QueueScreen(vm: AppViewModel) {
                             IconButton(onClick = { vm.skip(j.id) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.SkipNext, "Skip", Modifier.size(20.dp)) }
                         }
                         Box(Modifier.padding(end = 10.dp)) { NeonProgress(l.progress / 100f, barHeight = 9.dp, active = running) }
+                        l.note?.let { Text(it, fontSize = 12.sp, color = Color(0xFFB26A00), maxLines = 2, overflow = TextOverflow.Ellipsis) }
                         Text(
                             "${fmtTime(l.elapsedS)} spent • " + (if (l.etaS > 0) "${fmtTime(l.etaS)} left" else "…") +
                                 (sp?.let { " • %.1f×".format(it) } ?: "") + " • ${fmtSize(j.size)} • ${fmtTime(j.durMs / 1000)}",
