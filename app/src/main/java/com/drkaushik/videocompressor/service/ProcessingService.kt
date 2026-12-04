@@ -155,12 +155,12 @@ class ProcessingService : Service() {
         this, code, Intent(this, ProcessingService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
-    private fun buildNotif(text: String, progress: Int, indeterminate: Boolean): Notification {
+    private fun buildNotif(text: String, progress: Int, indeterminate: Boolean, title: String = "Compressing videos"): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).putExtra("open", "queue")
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("Compressing videos")
+            .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOngoing(true).setOnlyAlertOnce(true)
@@ -171,11 +171,11 @@ class ProcessingService : Service() {
             .build()
     }
 
-    private fun notify(text: String, progress: Int, indeterminate: Boolean = false, force: Boolean = false) {
+    private fun notify(text: String, progress: Int, indeterminate: Boolean = false, force: Boolean = false, title: String = "Compressing videos") {
         val now = System.currentTimeMillis()
         if (!force && now - lastNotif < 1000) return
         lastNotif = now
-        try { getSystemService(NotificationManager::class.java).notify(NID, buildNotif(text, progress, indeterminate)) } catch (_: Exception) {}
+        try { getSystemService(NotificationManager::class.java).notify(NID, buildNotif(text, progress, indeterminate, title)) } catch (_: Exception) {}
     }
 
     private suspend fun runQueue() {
@@ -254,8 +254,13 @@ class ProcessingService : Service() {
             val el = (System.currentTimeMillis() - t0) / 1000
             val eta = if (p > 1) el * (100 - p) / p else 0
             Engine.live.value = Engine.live.value + (job.id to Engine.Live(job.id, job.name, p, el, eta))
-            val total = overallLeft()
-            notify("${job.name}\nThis video: $p% · ${fmtTime(eta)} left" + (total?.let { "\nAll videos: about ${fmtTime(it)} left" } ?: ""), p)
+            val bt = overall()
+            val lines = Engine.live.value.values.sortedBy { it.jobId }.joinToString("\n") { l ->
+                "${l.name} · ${l.progress}%" + (if (l.etaS > 0) " · ${fmtTime(l.etaS)} left" else "")
+            }
+            val title = if (bt != null) "Compressing videos · ${bt.done} of ${bt.total} done" else "Compressing videos"
+            val tail = bt?.leftS?.let { "\nAll ${bt.total} videos: about ${com.drkaushik.videocompressor.ui.fmtLong(it)} left" } ?: ""
+            notify(lines + tail, if (bt != null) (bt.fraction * 100).toInt() else p, title = title)
         }
         onProg(0)
         var note: String? = null
@@ -309,17 +314,18 @@ class ProcessingService : Service() {
 
     private var batchCache: List<JobEntity> = emptyList()
     private var batchCacheAt = 0L
-    private fun overallLeft(): Long? {
+    private fun overall(): com.drkaushik.videocompressor.ui.BatchTime? {
         val now = System.currentTimeMillis()
-        if (now - batchCacheAt > 10_000) {
+        if (now - batchCacheAt > 5_000) {
             batchCacheAt = now
             scope.launch {
                 val all = App.instance.db.jobs().allNow()
-                val active = all.filter { it.status == Status.PENDING || it.status == Status.RUNNING }.map { it.batchId }.toSet()
+                val active = all.filter { it.status == Status.PENDING || it.status == Status.RUNNING || it.status == Status.HELD }.map { it.batchId }.toSet()
                 batchCache = all.filter { it.batchId in active }
             }
         }
-        return com.drkaushik.videocompressor.ui.batchTime(batchCache, Engine.live.value, now).leftS
+        if (batchCache.isEmpty()) return null
+        return com.drkaushik.videocompressor.ui.batchTime(batchCache, Engine.live.value, now)
     }
 
     private suspend fun finish() {
