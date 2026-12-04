@@ -278,9 +278,9 @@ class ProcessingService : Service() {
                 Engine.parallel.value = Engine.parallel.value - 1
                 Engine.note.value = "A video got stuck with several running at once – now running ${Engine.parallel.value} at a time for this batch."
             }
-            retrying("Attempt 2 – no progress for 4 minutes, restarted")
+            retrying("Attempt 2 – no progress for 4 minutes, restarted without B-frames")
             handle.stoppedReason = null
-            result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = prefs.bFrames, onProgress = onProg)
+            result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = false, onProgress = onProg)
             if (result is ExportOutcome.Stopped && result.reason == Exporter.STALLED)
                 result = ExportOutcome.Failed("Stalled twice (no progress for 4 minutes). Allow the app to run in the background, then tap Retry.")
         }
