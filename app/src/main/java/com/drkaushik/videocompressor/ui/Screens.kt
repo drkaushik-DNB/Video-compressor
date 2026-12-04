@@ -188,10 +188,17 @@ data class BatchTime(val done: Int, val total: Int, val fraction: Float, val ela
 /** Time estimate for the whole active batch: media processed so far ÷ time spent = speed, then remaining media ÷ speed. */
 fun batchTime(active: List<JobEntity>, live: Map<Long, Engine.Live>, now: Long): BatchTime {
     val finished = active.filter { it.status != Status.PENDING && it.status != Status.RUNNING }
-    // time spent compressing: finished videos' own times + the videos running now (pauses don't count)
-    val doneTimeS = finished.filter { it.startedAt > 0 && it.finishedAt > it.startedAt }.sumOf { (it.finishedAt - it.startedAt) / 1000 }
-    val liveTimeS = live.values.maxOfOrNull { it.elapsedS } ?: 0L
-    val elapsedS = doneTimeS + liveTimeS
+    // wall-clock time spent compressing: overlapping videos (several at once) count once, pauses don't count
+    val spans = ArrayList<Pair<Long, Long>>()
+    finished.filter { it.startedAt > 0 && it.finishedAt > it.startedAt }.forEach { spans += it.startedAt to it.finishedAt }
+    live.values.forEach { spans += (now - it.elapsedS * 1000) to now }
+    spans.sortBy { it.first }
+    var elapsedMs = 0L; var curS = -1L; var curE = -1L
+    for ((st, en) in spans) {
+        if (st > curE) { if (curE > curS) elapsedMs += curE - curS; curS = st; curE = en } else if (en > curE) curE = en
+    }
+    if (curE > curS) elapsedMs += curE - curS
+    val elapsedS = elapsedMs / 1000
     val doneMedia = finished.filter { it.status == Status.DONE || it.status == Status.SKIPPED }.sumOf { it.durMs }.toDouble()
     val liveMedia = active.sumOf { j -> live[j.id]?.let { j.durMs * it.progress / 100.0 } ?: 0.0 }
     val leftMedia = active.filter { it.status == Status.PENDING }.sumOf { it.durMs } +
