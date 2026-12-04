@@ -254,7 +254,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val plan = Planner.plan(v, s, sc)
             val tmp = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "work/test.mp4")
             val t0 = System.currentTimeMillis()
-            val r = Exporter.export(ctx, Uri.parse(v.uri), plan, s, tmp, clipMs = clip, bFrames = prefs.value.bFrames) { p -> testing = "Testing the first 10 seconds… $p%" }
+            val r = Exporter.exportSmart(ctx, Uri.parse(v.uri), plan, s, tmp, clipMs = clip, bFrames = prefs.value.bFrames) { p -> testing = "Testing the first 10 seconds… $p%" }
             val took = (System.currentTimeMillis() - t0) / 1000.0
             if (r is ExportOutcome.Ok) com.drkaushik.videocompressor.media.SpeedModel.learn(ctx, s, v.copy(durMs = clip), plan, System.currentTimeMillis() - t0)
             test = when (r) {

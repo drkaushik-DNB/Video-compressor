@@ -30,6 +30,7 @@ import androidx.media3.transformer.VideoEncoderSettings
 import com.drkaushik.videocompressor.data.CompressionSettings
 import com.google.common.collect.ImmutableList
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -190,6 +191,45 @@ object Exporter {
             th.removeCallbacksAndMessages(null)
             thread.quitSafely()
         }
+    }
+
+    /**
+     * Main entry: video goes through the video engine without audio, audio is made separately with
+     * its real timing ([AudioPipe]) at the same time, then both are put together. This removes the
+     * audio/video timing freeze ("no progress") and keeps lecture audio in sync. Falls back to the
+     * single-pass [export] if the audio can't be handled this way.
+     */
+    suspend fun exportSmart(
+        ctx: Context, src: Uri, plan: Plan, s: CompressionSettings, out: File,
+        handle: RunningExport? = null, clipMs: Long = 0, bFrames: Boolean = false, parallel: Int = 1, onProgress: (Int) -> Unit = {}
+    ): ExportOutcome {
+        if (s.removeAudio || !AudioPipe.hasAudio(ctx, src))
+            return export(ctx, src, plan, s, out, handle, clipMs, bFrames, parallel, onProgress)
+        val h = handle ?: RunningExport()
+        val dir = out.parentFile ?: return export(ctx, src, plan, s, out, handle, clipMs, bFrames, parallel, onProgress)
+        val vTmp = File(dir, out.nameWithoutExtension + ".v.mp4")
+        val aTmp = File(dir, out.nameWithoutExtension + ".a.m4a")
+        try {
+            return coroutineScope {
+                val stopAudio = java.util.concurrent.atomic.AtomicBoolean(false)
+                val audio = async(Dispatchers.IO) {
+                    val stop = { stopAudio.get() || h.stoppedReason != null }
+                    val ok = if (plan.audioPassthrough) AudioPipe.copy(ctx, src, aTmp, clipMs, stop)
+                             else AudioPipe.encode(ctx, src, s, plan.audioBps, plan.durMs, aTmp, clipMs, stop)
+                    ok || (!stop() && AudioPipe.copy(ctx, src, aTmp, clipMs, stop))   // fallback: original audio
+                }
+                val r = export(ctx, src, plan, s.copy(removeAudio = true), vTmp, h, clipMs, bFrames, parallel) { onProgress(it * 98 / 100) }
+                if (r !is ExportOutcome.Ok) { stopAudio.set(true); audio.await(); return@coroutineScope r }
+                if (!audio.await()) {
+                    // Audio couldn't be made separately – use the single-pass path instead.
+                    return@coroutineScope export(ctx, src, plan, s, out, h, clipMs, bFrames, parallel, onProgress)
+                }
+                val merged = withContext(Dispatchers.IO) { try { AudioPipe.mux(vTmp, aTmp, out); true } catch (_: Exception) { false } }
+                if (!merged) { out.delete(); return@coroutineScope export(ctx, src, plan, s, out, h, clipMs, bFrames, parallel, onProgress) }
+                onProgress(100)
+                ExportOutcome.Ok(out)
+            }
+        } finally { vTmp.delete(); aTmp.delete() }
     }
 
     /** True when the installed Media3 version lets us ask for B-frames. */

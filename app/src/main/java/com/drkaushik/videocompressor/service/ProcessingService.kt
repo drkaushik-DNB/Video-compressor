@@ -292,7 +292,7 @@ class ProcessingService : Service() {
         var note: String? = null
         val par = Engine.parallel.value
         val useB = prefs.bFrames && par == 1
-        var result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = useB, parallel = par, onProgress = onProg)
+        var result = Exporter.exportSmart(this, uri, plan, s, tmp, handle, bFrames = useB, parallel = par, onProgress = onProg)
         if (result is ExportOutcome.Stopped && result.reason == Exporter.STALLED && !Engine.paused.value
             && job.priority >= 0 && Engine.exports.keys.any { it != job.id }) {
             // Got stuck while other videos were running: move it to the end of the queue to run alone,
@@ -309,21 +309,21 @@ class ProcessingService : Service() {
             note = "Stalled – restarted automatically"
             retrying("Attempt 2 – no progress for 4 minutes, restarted without B-frames")
             handle.stoppedReason = null
-            result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = false, parallel = par, onProgress = onProg)
+            result = Exporter.exportSmart(this, uri, plan, s, tmp, handle, bFrames = false, parallel = par, onProgress = onProg)
             if (result is ExportOutcome.Stopped && result.reason == Exporter.STALLED)
                 result = ExportOutcome.Failed("Stalled twice (no progress for 4 minutes). Allow the app to run in the background, then tap Retry.")
         }
         if (result is ExportOutcome.Failed && useB && Exporter.bFramesSupported == true && !Engine.paused.value) {
             note = "Retried without B-frames (first try: ${result.message})"
             retrying("Attempt 2 – retrying without B-frames: ${result.message}")
-            result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = false, parallel = par, onProgress = onProg)
+            result = Exporter.exportSmart(this, uri, plan, s, tmp, handle, bFrames = false, parallel = par, onProgress = onProg)
         }
         if (result is ExportOutcome.Failed && (s.encoder != "auto" || s.codec != "avc") && !Engine.paused.value) {
             // Safe fallback: H.264 with the phone's default encoder.
             note = "Retried with H.264 (first try: ${result.message})"
             retrying("Retrying with H.264: ${result.message}")
             val safe = s.copy(codec = "avc", encoder = "auto", bitrateMode = "vbr")
-            result = Exporter.export(this, uri, Planner.plan(info, safe, score), safe, tmp, handle, parallel = par, onProgress = onProg)
+            result = Exporter.exportSmart(this, uri, Planner.plan(info, safe, score), safe, tmp, handle, parallel = par, onProgress = onProg)
         }
         Engine.exports.remove(job.id)
         Engine.live.value = Engine.live.value - job.id
