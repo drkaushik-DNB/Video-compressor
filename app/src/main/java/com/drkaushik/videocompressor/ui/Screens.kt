@@ -265,6 +265,10 @@ fun QueueScreen(vm: AppViewModel) {
                             if (failedAll > 0) OutlinedButton(onClick = { vm.retryFailed() }, contentPadding = pad, modifier = Modifier.height(36.dp)) { Text("Retry $failedAll", fontSize = 14.sp) }
                         }
                         if (running) Text("Pause restarts the current videos.", fontSize = 11.sp, color = Mute, modifier = Modifier.padding(top = 2.dp))
+                        val qctx = LocalContext.current
+                        if (running && !qctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(qctx.packageName))
+                            Text("Tip: allow \"Run in background\" in Settings so compression doesn't freeze with the screen off.", fontSize = 12.sp, color = Red,
+                                modifier = Modifier.padding(top = 4.dp).clickable { vm.screen = Screen.SETTINGS })
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -461,6 +465,17 @@ fun SettingsScreen(vm: AppViewModel) {
 
             GroupTitle("Processing")
             SettingsGroup {
+                val ctx = LocalContext.current
+                val pm = ctx.getSystemService(android.os.PowerManager::class.java)
+                var free by remember { mutableStateOf(pm.isIgnoringBatteryOptimizations(ctx.packageName)) }
+                androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { free = pm.isIgnoringBatteryOptimizations(ctx.packageName); kotlinx.coroutines.delay(1500) } }
+                SettingRow("Run in background", if (free) "Allowed – compression keeps going with the screen off"
+                    else "Battery saving may freeze compression when the screen is off. Tap, then choose Unrestricted / Don't optimise.",
+                    onClick = {
+                        try { ctx.startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName))) }
+                        catch (_: Exception) { try { ctx.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName))) } catch (_: Exception) {} }
+                    }) { Text(if (free) "On" else "Fix", color = if (free) Green else Red, fontWeight = FontWeight.SemiBold) }
+                Divider()
                 SettingRow("Videos at the same time", "1 is safest. 2–3 can be faster on powerful phones but heat up more.") {}
                 ChipRow { listOf(1, 2, 3).forEach { n -> Chip("$n", p.concurrency == n) { vm.setPrefs(p.copy(concurrency = n)) } } }
                 Spacer(Modifier.height(12.dp)); Divider()

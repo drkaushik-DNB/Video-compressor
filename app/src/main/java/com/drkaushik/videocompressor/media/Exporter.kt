@@ -59,6 +59,8 @@ class RunningExport internal constructor(private val main: Handler) {
 
 object Exporter {
     private val main = Handler(Looper.getMainLooper())
+    const val STALLED = "STALLED"
+    private const val STALL_MS = 10 * 60 * 1000L
 
     private fun selector(mode: String): EncoderSelector = EncoderSelector { mime ->
         val all = EncoderUtil.getSupportedEncoders(mime)
@@ -126,11 +128,23 @@ object Exporter {
 
         coroutineScope {
             val holder = ProgressHolder()
+            var lastProgress = -1
+            var lastChange = System.currentTimeMillis()
             val poll = launch {
                 while (isActive) {
                     delay(500)
                     val t = h.transformer ?: continue
-                    if (t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) onProgress(holder.progress)
+                    if (t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                        onProgress(holder.progress)
+                        if (holder.progress != lastProgress) { lastProgress = holder.progress; lastChange = System.currentTimeMillis() }
+                    }
+                    // Stall watchdog: no progress for 10 minutes → stop and report, so the queue can retry
+                    if (System.currentTimeMillis() - lastChange > STALL_MS) {
+                        h.stoppedReason = STALLED
+                        main.post { try { t.cancel() } catch (_: Exception) {} }
+                        h.onStop?.invoke(STALLED)
+                        break
+                    }
                 }
             }
             val result = suspendCancellableCoroutine { cont ->

@@ -259,6 +259,13 @@ class ProcessingService : Service() {
         onProg(0)
         var note: String? = null
         var result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = prefs.bFrames, onProgress = onProg)
+        if (result is ExportOutcome.Stopped && result.reason == Exporter.STALLED && !Engine.paused.value) {
+            note = "Stalled for 10 minutes – restarted automatically"
+            handle.stoppedReason = null
+            result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = prefs.bFrames, onProgress = onProg)
+            if (result is ExportOutcome.Stopped && result.reason == Exporter.STALLED)
+                result = ExportOutcome.Failed("Stalled twice (no progress for 10 minutes). Try fewer videos at the same time, and allow the app to run in the background.")
+        }
         if (result is ExportOutcome.Failed && prefs.bFrames && Exporter.bFramesSupported == true && !Engine.paused.value) {
             note = "Retried without B-frames (first try: ${result.message})"
             result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = false, onProgress = onProg)
