@@ -44,7 +44,7 @@ fun NeonProgress(progress: Float, modifier: Modifier = Modifier, barHeight: Dp =
     val f = if (active) flow else 0f
     val glow = if (active) pulse else 0.5f
 
-    Canvas(modifier.fillMaxWidth().height(barHeight + 20.dp)) {
+    Canvas(modifier.fillMaxWidth().height(barHeight + 12.dp)) {
         val h = barHeight.toPx()
         val top = (size.height - h) / 2
         val r = h / 2

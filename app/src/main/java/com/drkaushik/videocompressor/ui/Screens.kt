@@ -85,11 +85,11 @@ import kotlin.math.roundToInt
 
 @Composable
 fun TopBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Surface(shape = CircleShape, color = Color(0xFFD3D8E6), modifier = Modifier.size(52.dp).clickable(onClick = onBack)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Surface(shape = CircleShape, color = Color(0xFFD3D8E6), modifier = Modifier.size(44.dp).clickable(onClick = onBack)) {
             Box(contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         }
-        Text(title, Modifier.weight(1f).padding(start = 18.dp), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f).padding(start = 14.dp), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         actions()
     }
 }
@@ -227,81 +227,91 @@ fun QueueScreen(vm: AppViewModel) {
     val timeFmt = SimpleDateFormat("h:mm a", Locale.getDefault())
     Column(Modifier.fillMaxSize()) {
         TopBar("Processing queue", { vm.screen = Screen.HOME })
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 18.dp)) {
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             item {
-                BigCard {
-                    if (active.isEmpty()) {
-                        Text("Nothing in the queue", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Finished videos are in History.", color = Mute)
-                    } else {
-                        Text(if (running) "Compressing" else if (waiting != null) "Waiting" else "Paused", color = Mute, fontSize = 15.sp)
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text("${(bt.fraction * 100).roundToInt()}%", style = androidx.compose.ui.text.TextStyle(brush = NeonTextBrush, fontSize = 46.sp, fontWeight = FontWeight.ExtraBold))
-                            Spacer(Modifier.width(12.dp))
-                            Text("${bt.done} of ${bt.total} videos", fontSize = 17.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = CardBg, shadowElevation = 1.dp) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        if (active.isEmpty()) {
+                            Text("Nothing in the queue", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Finished videos are in History.", color = Mute, fontSize = 14.sp)
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${(bt.fraction * 100).roundToInt()}%", style = androidx.compose.ui.text.TextStyle(brush = NeonTextBrush, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold))
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("${bt.done} of ${bt.total} videos", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(if (running) "Compressing" else if (waiting != null) "Waiting" else "Paused", color = Mute, fontSize = 13.sp)
+                                }
+                            }
+                            NeonProgress(bt.fraction, barHeight = 16.dp, active = running)
+                            Row {
+                                MiniStat("Time left (all)", if (!running) "—" else bt.leftS?.let { fmtLong(it) } ?: "calculating…", Modifier.weight(1f), Blue)
+                                MiniStat("Finishes at", if (running && bt.leftS != null) timeFmt.format(Date(now + bt.leftS * 1000)) else "—", Modifier.weight(1f))
+                            }
+                            Row(Modifier.padding(top = 4.dp)) {
+                                MiniStat("Time spent", fmtLong(bt.elapsedS), Modifier.weight(1f))
+                                MiniStat("Speed", bt.speed?.let { "%.1f× real time".format(it) } ?: "—", Modifier.weight(1f))
+                            }
+                            if (waiting != null) Text(waiting!!, color = Red, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                         }
-                        NeonProgress(bt.fraction, barHeight = 20.dp, active = running)
-                        Spacer(Modifier.height(16.dp))
-                        Row {
-                            TimeStat("Time left (all ${bt.total} videos)", if (!running) "—" else bt.leftS?.let { fmtLong(it) } ?: "calculating…", Modifier.weight(1f), Blue)
-                            TimeStat("Finishes at", if (running && bt.leftS != null) timeFmt.format(Date(now + bt.leftS * 1000)) else "—", Modifier.weight(1f))
+                        note?.let { Text(it, color = Red, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
+                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp)
+                            if (active.any { it.status == Status.PENDING || it.status == Status.RUNNING }) {
+                                if (running) OutlinedButton(onClick = { vm.pause() }, contentPadding = pad, modifier = Modifier.height(36.dp)) { Text("Pause", fontSize = 14.sp) }
+                                else Button(onClick = { vm.resume() }, contentPadding = pad, modifier = Modifier.height(36.dp)) { Text("Resume", fontSize = 14.sp) }
+                                OutlinedButton(onClick = { vm.cancelAll() }, contentPadding = pad, modifier = Modifier.height(36.dp)) { Text("Cancel all", fontSize = 14.sp) }
+                            }
+                            if (failedAll > 0) OutlinedButton(onClick = { vm.retryFailed() }, contentPadding = pad, modifier = Modifier.height(36.dp)) { Text("Retry $failedAll", fontSize = 14.sp) }
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Row {
-                            TimeStat("Time spent", fmtLong(bt.elapsedS), Modifier.weight(1f))
-                            TimeStat("Speed", bt.speed?.let { "%.1f× real time".format(it) } ?: "—", Modifier.weight(1f))
-                        }
-                        if (waiting != null) Text(waiting!!, color = Red, modifier = Modifier.padding(top = 10.dp))
+                        if (running) Text("Pause restarts the current videos.", fontSize = 11.sp, color = Mute, modifier = Modifier.padding(top = 2.dp))
                     }
-                    note?.let { Text(it, color = Red, modifier = Modifier.padding(top = 6.dp)) }
-                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (active.any { it.status == Status.PENDING || it.status == Status.RUNNING }) {
-                            if (running) OutlinedButton(onClick = { vm.pause() }) { Text("Pause") } else Button(onClick = { vm.resume() }) { Text("Resume") }
-                            OutlinedButton(onClick = { vm.cancelAll() }) { Text("Cancel all") }
-                        }
-                        if (failedAll > 0) OutlinedButton(onClick = { vm.retryFailed() }) { Text("Retry $failedAll failed") }
-                    }
-                    if (running) Text("Pause restarts the current video from the beginning when you resume.", fontSize = 12.sp, color = Mute, modifier = Modifier.padding(top = 6.dp))
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
             }
             val current = active.filter { live.containsKey(it.id) }
-            if (current.isNotEmpty()) item { Text("Now compressing", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp)) }
+            if (current.isNotEmpty()) item { Text("Now compressing", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 4.dp)) }
             items(current, key = { "live" + it.id }) { j ->
                 val l = live[j.id]!!
                 val sp = if (l.elapsedS > 3 && j.durMs > 0) j.durMs / 1000.0 * l.progress / 100.0 / l.elapsedS else null
-                Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(22.dp), color = CardBg) {
-                    Column(Modifier.padding(16.dp)) {
+                Surface(Modifier.fillMaxWidth().padding(bottom = 6.dp), shape = RoundedCornerShape(16.dp), color = CardBg) {
+                    Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(j.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text("${l.progress}%", fontWeight = FontWeight.Bold, color = Blue)
-                            IconButton(onClick = { vm.skip(j.id) }) { Icon(Icons.Outlined.SkipNext, "Skip") }
+                            Text(j.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text("${l.progress}%", fontWeight = FontWeight.Bold, color = Blue, fontSize = 14.sp)
+                            IconButton(onClick = { vm.skip(j.id) }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.SkipNext, "Skip", Modifier.size(20.dp)) }
                         }
-                        NeonProgress(l.progress / 100f, barHeight = 13.dp, active = running)
-                        Spacer(Modifier.height(10.dp))
-                        Row {
-                            TimeStat("Spent", fmtTime(l.elapsedS), Modifier.weight(1f))
-                            TimeStat("Left (this video)", if (l.etaS > 0) fmtTime(l.etaS) else "…", Modifier.weight(1f), Blue)
-                            TimeStat("Speed", sp?.let { "%.1f×".format(it) } ?: "—", Modifier.weight(1f))
-                        }
-                        Text("${fmtSize(j.size)} • ${fmtTime(j.durMs / 1000)} long", fontSize = 13.sp, color = Mute, modifier = Modifier.padding(top = 6.dp))
+                        Box(Modifier.padding(end = 10.dp)) { NeonProgress(l.progress / 100f, barHeight = 9.dp, active = running) }
+                        Text(
+                            "${fmtTime(l.elapsedS)} spent • " + (if (l.etaS > 0) "${fmtTime(l.etaS)} left" else "…") +
+                                (sp?.let { " • %.1f×".format(it) } ?: "") + " • ${fmtSize(j.size)} • ${fmtTime(j.durMs / 1000)}",
+                            fontSize = 12.sp, color = Mute, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
             val rest = active.filter { !live.containsKey(it.id) }
-            if (rest.isNotEmpty()) item { Text("Queue", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp)) }
+            if (rest.isNotEmpty()) item { Text("Queue", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)) }
             items(rest, key = { it.id }) { j ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(j.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(j.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(statusLine(j) + if (j.status == Status.PENDING && bt.speed != null && j.durMs > 0) " • about ${fmtLong((j.durMs / 1000.0 / bt.speed).toLong())}" else "",
-                            fontSize = 13.sp, color = statusColor(j.status))
+                            fontSize = 12.sp, color = statusColor(j.status), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (j.status == Status.FAILED) IconButton(onClick = { vm.retry(j.id) }) { Icon(Icons.Outlined.Refresh, "Retry") }
                 }
                 Divider()
             }
         }
+    }
+}
+
+@Composable
+private fun MiniStat(label: String, value: String, modifier: Modifier, color: Color = Color.Unspecified) {
+    Column(modifier) {
+        Text(label, fontSize = 12.sp, color = Mute)
+        Text(value, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = color)
     }
 }
 
