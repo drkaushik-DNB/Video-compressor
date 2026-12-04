@@ -264,7 +264,7 @@ fun QueueScreen(vm: AppViewModel) {
                             }
                             if (waiting != null) Text(waiting!!, color = Red, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                         }
-                        note?.let { Text(it, color = Red, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
+                        note?.let { Text(it, color = Color(0xFFB26A00), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
                         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp)
                             if (active.any { it.status == Status.PENDING || it.status == Status.RUNNING || it.status == Status.HELD }) {

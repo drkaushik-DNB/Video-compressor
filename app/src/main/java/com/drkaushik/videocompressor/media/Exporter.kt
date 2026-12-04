@@ -60,7 +60,7 @@ class RunningExport internal constructor(private val main: Handler) {
 object Exporter {
     private val main = Handler(Looper.getMainLooper())
     const val STALLED = "STALLED"
-    private const val STALL_MS = 10 * 60 * 1000L
+    private const val STALL_MS = 4 * 60 * 1000L
 
     private fun selector(mode: String): EncoderSelector = EncoderSelector { mime ->
         val all = EncoderUtil.getSupportedEncoders(mime)

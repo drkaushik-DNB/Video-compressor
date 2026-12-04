@@ -53,6 +53,8 @@ object Engine {
     val waiting = MutableStateFlow<String?>(null)
     val live = MutableStateFlow<Map<Long, Live>>(emptyMap())
     val note = MutableStateFlow<String?>(null)
+    /** How many videos may run at once right now (lowered automatically after a stall). */
+    val parallel = MutableStateFlow(1)
     internal val exports = ConcurrentHashMap<Long, RunningExport>()
 }
 
@@ -182,16 +184,19 @@ class ProcessingService : Service() {
         val dao = App.instance.db.jobs()
         dao.resetRunning()
         doneCount = 0; savedBytes = 0
+        Engine.parallel.value = Store.prefs(this).concurrency.coerceIn(1, 3)
         do {
             val n = Store.prefs(this).concurrency.coerceIn(1, 3)
-            coroutineScope { repeat(n) { launch { worker() } } }
+            if (Engine.parallel.value !in 1..n) Engine.parallel.value = n
+            coroutineScope { repeat(n) { i -> launch { worker(i) } } }
         } while (!Engine.paused.value && dao.pendingCount() > 0)
         finish()
     }
 
-    private suspend fun worker() {
+    private suspend fun worker(index: Int) {
         val dao = App.instance.db.jobs()
         while (!Engine.paused.value) {
+            if (index >= Engine.parallel.value) return   // fewer videos at once after a stall
             if (!waitForConditions()) return
             val job = pick.withLock {
                 dao.nextPending()?.let { it.copy(status = Status.RUNNING, startedAt = System.currentTimeMillis(), attempts = it.attempts + 1) }?.also { dao.update(it) }
@@ -268,12 +273,16 @@ class ProcessingService : Service() {
         var note: String? = null
         var result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = prefs.bFrames, onProgress = onProg)
         if (result is ExportOutcome.Stopped && result.reason == Exporter.STALLED && !Engine.paused.value) {
-            note = "Stalled for 10 minutes – restarted automatically"
-            retrying("Attempt 2 – no progress for 10 minutes, restarted")
+            note = "Stalled – restarted automatically"
+            if (Engine.parallel.value > 1) {
+                Engine.parallel.value = Engine.parallel.value - 1
+                Engine.note.value = "A video got stuck with several running at once – now running ${Engine.parallel.value} at a time for this batch."
+            }
+            retrying("Attempt 2 – no progress for 4 minutes, restarted")
             handle.stoppedReason = null
             result = Exporter.export(this, uri, plan, s, tmp, handle, bFrames = prefs.bFrames, onProgress = onProg)
             if (result is ExportOutcome.Stopped && result.reason == Exporter.STALLED)
-                result = ExportOutcome.Failed("Stalled twice (no progress for 10 minutes). Try fewer videos at the same time, and allow the app to run in the background.")
+                result = ExportOutcome.Failed("Stalled twice (no progress for 4 minutes). Allow the app to run in the background, then tap Retry.")
         }
         if (result is ExportOutcome.Failed && prefs.bFrames && Exporter.bFramesSupported == true && !Engine.paused.value) {
             note = "Retried without B-frames (first try: ${result.message})"
