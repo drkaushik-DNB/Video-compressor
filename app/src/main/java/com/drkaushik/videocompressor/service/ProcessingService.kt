@@ -299,7 +299,10 @@ class ProcessingService : Service() {
                 } finally { tmp.delete() }
             }
             is ExportOutcome.Failed -> dao.update(job.copy(status = Status.FAILED, error = result.message, note = note, finishedAt = now))
-            is ExportOutcome.Stopped -> dao.update(job.copy(status = result.reason, finishedAt = if (result.reason == Status.PENDING) 0 else now))
+            is ExportOutcome.Stopped -> {
+                val st = if (result.reason == Exporter.STALLED) Status.PENDING else result.reason
+                dao.update(job.copy(status = st, finishedAt = if (st == Status.PENDING) 0 else now))
+            }
         }
     }
 
