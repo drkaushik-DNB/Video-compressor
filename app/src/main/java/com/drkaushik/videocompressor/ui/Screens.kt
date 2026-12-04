@@ -240,7 +240,7 @@ fun QueueScreen(vm: AppViewModel) {
                             Spacer(Modifier.width(12.dp))
                             Text("${bt.done} of ${bt.total} videos", fontSize = 17.sp, modifier = Modifier.padding(bottom = 8.dp))
                         }
-                        LinearProgressIndicator(progress = { bt.fraction }, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)))
+                        NeonProgress(bt.fraction, barHeight = 16.dp, active = running)
                         Spacer(Modifier.height(16.dp))
                         Row {
                             TimeStat("Time left (all ${bt.total} videos)", if (!running) "—" else bt.leftS?.let { fmtLong(it) } ?: "calculating…", Modifier.weight(1f), Blue)
@@ -277,7 +277,7 @@ fun QueueScreen(vm: AppViewModel) {
                             Text("${l.progress}%", fontWeight = FontWeight.Bold, color = Blue)
                             IconButton(onClick = { vm.skip(j.id) }) { Icon(Icons.Outlined.SkipNext, "Skip") }
                         }
-                        LinearProgressIndicator(progress = { l.progress / 100f }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)))
+                        NeonProgress(l.progress / 100f, barHeight = 11.dp, active = running)
                         Spacer(Modifier.height(10.dp))
                         Row {
                             TimeStat("Spent", fmtTime(l.elapsedS), Modifier.weight(1f))
