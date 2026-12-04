@@ -152,6 +152,8 @@ object Exporter {
                     .setVideoMimeType(when (s.codec) { "hevc" -> MimeTypes.VIDEO_H265; "av1" -> MimeTypes.VIDEO_AV1; else -> MimeTypes.VIDEO_H264 })
                     .setAudioMimeType(MimeTypes.AUDIO_AAC)
                     .setEncoderFactory(enc.build())
+                    // our own 10-minute stall watchdog handles real freezes; the engine's 10 s limit is too strict when several videos run at once
+                    .setMaxDelayBetweenMuxerSamplesMs(androidx.media3.common.C.TIME_UNSET)
                     .addListener(object : Transformer.Listener {
                         override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                             if (cont.isActive) cont.resume(ExportOutcome.Ok(out))
@@ -187,6 +189,7 @@ object Exporter {
             ExportException.ERROR_CODE_IO_FILE_NOT_FOUND, ExportException.ERROR_CODE_IO_NO_PERMISSION -> "Can't open the video (permission lost or file moved)"
             ExportException.ERROR_CODE_DECODER_INIT_FAILED, ExportException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "This phone can't decode this video format"
             ExportException.ERROR_CODE_ENCODER_INIT_FAILED, ExportException.ERROR_CODE_ENCODING_FORMAT_UNSUPPORTED -> "The encoder doesn't support these settings"
+            ExportException.ERROR_CODE_MUXING_TIMEOUT -> "The phone was too busy and the video engine timed out – tap Retry"
             else -> e.message ?: "Compression failed"
         }
         return "$base ($code)"
