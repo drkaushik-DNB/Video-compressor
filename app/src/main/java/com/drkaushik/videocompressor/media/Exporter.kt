@@ -98,6 +98,9 @@ object Exporter {
         handle: RunningExport? = null, clipMs: Long = 0, bFrames: Boolean = false, parallel: Int = 1, onProgress: (Int) -> Unit = {}
     ): ExportOutcome {
         val h = handle ?: RunningExport()
+        // stall limit: 4 min, or longer for long videos (time for one 1% step at 0.2× speed: 2 h video → 6 min)
+        val durMs = if (clipMs > 0) clipMs else plan.durMs
+        val stallMs = maxOf(STALL_MS, durMs / 20)
         h.stoppedReason?.let { return ExportOutcome.Stopped(it) }
         val item = MediaItem.Builder().setUri(src).apply {
             if (clipMs > 0) setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(clipMs).build())
@@ -167,7 +170,7 @@ object Exporter {
                                 onProgress(holder.progress)
                                 if (holder.progress != lastProgress) { lastProgress = holder.progress; stillTicks = 0 } else stillTicks++
                             } else stillTicks++
-                            if (stillTicks * 500L > STALL_MS) {           // no progress for 4 minutes of running time
+                            if (stillTicks * 500L > stallMs) {           // no progress for the stall limit (running time only)
                                 h.stoppedReason = STALLED
                                 try { tr.cancel() } catch (_: Exception) {}
                                 finish(ExportOutcome.Stopped(STALLED))

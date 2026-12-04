@@ -14,7 +14,8 @@ data class Plan(
     val audioPassthrough: Boolean,
     val estBytes: Long,
     val resize: Boolean,
-    val dropFrames: Boolean
+    val dropFrames: Boolean,
+    val durMs: Long = 0
 )
 
 object Planner {
@@ -92,6 +93,6 @@ object Planner {
         }
         videoBps = videoBps.coerceIn(120_000, 200_000_000)
         val est = if (durS > 0) ((videoBps + audioBps) * durS / 8 * 1.01).toLong() else 0L
-        return Plan(w, h, fps, videoBps, audioBps, passthrough, est, resize, dropFrames)
+        return Plan(w, h, fps, videoBps, audioBps, passthrough, est, resize, dropFrames, v.durMs)
     }
 }
