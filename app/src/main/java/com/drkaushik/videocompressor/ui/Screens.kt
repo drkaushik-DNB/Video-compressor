@@ -236,11 +236,11 @@ fun QueueScreen(vm: AppViewModel) {
                     } else {
                         Text(if (running) "Compressing" else if (waiting != null) "Waiting" else "Paused", color = Mute, fontSize = 15.sp)
                         Row(verticalAlignment = Alignment.Bottom) {
-                            Text("${(bt.fraction * 100).roundToInt()}%", fontSize = 44.sp, fontWeight = FontWeight.Bold, color = Blue)
+                            Text("${(bt.fraction * 100).roundToInt()}%", style = androidx.compose.ui.text.TextStyle(brush = NeonTextBrush, fontSize = 46.sp, fontWeight = FontWeight.ExtraBold))
                             Spacer(Modifier.width(12.dp))
                             Text("${bt.done} of ${bt.total} videos", fontSize = 17.sp, modifier = Modifier.padding(bottom = 8.dp))
                         }
-                        NeonProgress(bt.fraction, barHeight = 16.dp, active = running)
+                        NeonProgress(bt.fraction, barHeight = 20.dp, active = running)
                         Spacer(Modifier.height(16.dp))
                         Row {
                             TimeStat("Time left (all ${bt.total} videos)", if (!running) "—" else bt.leftS?.let { fmtLong(it) } ?: "calculating…", Modifier.weight(1f), Blue)
@@ -277,7 +277,7 @@ fun QueueScreen(vm: AppViewModel) {
                             Text("${l.progress}%", fontWeight = FontWeight.Bold, color = Blue)
                             IconButton(onClick = { vm.skip(j.id) }) { Icon(Icons.Outlined.SkipNext, "Skip") }
                         }
-                        NeonProgress(l.progress / 100f, barHeight = 11.dp, active = running)
+                        NeonProgress(l.progress / 100f, barHeight = 13.dp, active = running)
                         Spacer(Modifier.height(10.dp))
                         Row {
                             TimeStat("Spent", fmtTime(l.elapsedS), Modifier.weight(1f))
