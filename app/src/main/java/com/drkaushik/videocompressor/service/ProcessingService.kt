@@ -193,7 +193,7 @@ class ProcessingService : Service() {
         while (!Engine.paused.value) {
             if (!waitForConditions()) return
             val job = pick.withLock {
-                dao.nextPending()?.also { dao.update(it.copy(status = Status.RUNNING, startedAt = System.currentTimeMillis(), attempts = it.attempts + 1)) }
+                dao.nextPending()?.let { it.copy(status = Status.RUNNING, startedAt = System.currentTimeMillis(), attempts = it.attempts + 1) }?.also { dao.update(it) }
             } ?: return
             try { process(job) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
                 com.drkaushik.videocompressor.CrashLog.save(this, "Job ${job.name}", e)

@@ -188,14 +188,17 @@ data class BatchTime(val done: Int, val total: Int, val fraction: Float, val ela
 /** Time estimate for the whole active batch: media processed so far ÷ time spent = speed, then remaining media ÷ speed. */
 fun batchTime(active: List<JobEntity>, live: Map<Long, Engine.Live>, now: Long): BatchTime {
     val finished = active.filter { it.status != Status.PENDING && it.status != Status.RUNNING }
-    val start = active.filter { it.startedAt > 0 }.minOfOrNull { it.startedAt } ?: now
-    val elapsedS = ((now - start) / 1000).coerceAtLeast(0)
+    // time spent compressing: finished videos' own times + the videos running now (pauses don't count)
+    val doneTimeS = finished.filter { it.startedAt > 0 && it.finishedAt > it.startedAt }.sumOf { (it.finishedAt - it.startedAt) / 1000 }
+    val liveTimeS = live.values.maxOfOrNull { it.elapsedS } ?: 0L
+    val elapsedS = doneTimeS + liveTimeS
     val doneMedia = finished.filter { it.status == Status.DONE || it.status == Status.SKIPPED }.sumOf { it.durMs }.toDouble()
     val liveMedia = active.sumOf { j -> live[j.id]?.let { j.durMs * it.progress / 100.0 } ?: 0.0 }
     val leftMedia = active.filter { it.status == Status.PENDING }.sumOf { it.durMs } +
         active.sumOf { j -> live[j.id]?.let { j.durMs * (100 - it.progress) / 100.0 }?.toLong() ?: 0L }
     val totalMedia = active.sumOf { it.durMs }.coerceAtLeast(1)
-    val processed = doneMedia + liveMedia
+    val timedDoneMedia = finished.filter { (it.status == Status.DONE || it.status == Status.SKIPPED) && it.startedAt > 0 && it.finishedAt > it.startedAt }.sumOf { it.durMs }.toDouble()
+    val processed = timedDoneMedia + liveMedia
     val speed = if (elapsedS >= 10 && processed > 0) processed / 1000.0 / elapsedS else null   // seconds of video per second
     val left = speed?.let { (leftMedia / 1000.0 / it).toLong() }
     val fraction = ((finished.sumOf { it.durMs } + liveMedia) / totalMedia).toFloat().coerceIn(0f, 1f)
@@ -240,7 +243,7 @@ fun QueueScreen(vm: AppViewModel) {
                         LinearProgressIndicator(progress = { bt.fraction }, modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)))
                         Spacer(Modifier.height(16.dp))
                         Row {
-                            TimeStat("Time left", if (!running) "—" else bt.leftS?.let { fmtLong(it) } ?: "calculating…", Modifier.weight(1f), Blue)
+                            TimeStat("Time left (all ${bt.total} videos)", if (!running) "—" else bt.leftS?.let { fmtLong(it) } ?: "calculating…", Modifier.weight(1f), Blue)
                             TimeStat("Finishes at", if (running && bt.leftS != null) timeFmt.format(Date(now + bt.leftS * 1000)) else "—", Modifier.weight(1f))
                         }
                         Spacer(Modifier.height(10.dp))
@@ -278,7 +281,7 @@ fun QueueScreen(vm: AppViewModel) {
                         Spacer(Modifier.height(10.dp))
                         Row {
                             TimeStat("Spent", fmtTime(l.elapsedS), Modifier.weight(1f))
-                            TimeStat("Left", if (l.etaS > 0) fmtTime(l.etaS) else "…", Modifier.weight(1f), Blue)
+                            TimeStat("Left (this video)", if (l.etaS > 0) fmtTime(l.etaS) else "…", Modifier.weight(1f), Blue)
                             TimeStat("Speed", sp?.let { "%.1f×".format(it) } ?: "—", Modifier.weight(1f))
                         }
                         Text("${fmtSize(j.size)} • ${fmtTime(j.durMs / 1000)} long", fontSize = 13.sp, color = Mute, modifier = Modifier.padding(top = 6.dp))
