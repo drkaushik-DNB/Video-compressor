@@ -66,10 +66,10 @@ object Planner {
             "size" -> {
                 val target = if (s.targetMB > 0) s.targetMB * 1_048_576.0 else v.size * s.targetPercent / 100.0
                 var b = if (durS > 0) target * 8 * 0.96 / durS - audioBps else 1_000_000.0
-                if (s.targetMB <= 0) {
+                if (s.targetMB <= 0 && s.readable) {
                     // Readability floor: a % of an already-small original can leave too few bits and blur text.
                     // At least ~0.022 bits per pixel (HEVC) – about 300 kbps for 720p at 15 fps, 135 kbps for 480p.
-                    var floor = w.toDouble() * h * min(fps, 30f) * 0.022 * (codecFactor / 0.62)
+                    var floor = w.toDouble() * h * min(fps, 15f) * 0.022 * (codecFactor / 0.62)
                     if (sourceVideoBps > 0) {   // never more than the original itself uses
                         floor = min(floor, sourceVideoBps * (w.toDouble() * h / (sw.toDouble() * sh)).coerceAtMost(1.0) * 0.95)
                     }

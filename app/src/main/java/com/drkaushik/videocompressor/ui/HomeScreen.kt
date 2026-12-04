@@ -315,6 +315,7 @@ private fun VideoTab(vm: AppViewModel, s: CompressionSettings, sel: List<VideoIn
                 Slider(value = s.targetPercent.toFloat(), onValueChange = { f -> vm.edit { it.copy(targetMB = 0, targetPercent = f.roundToInt()) } }, valueRange = 3f..100f)
             }
             Row { Text("Less Space", Modifier.weight(1f), color = Mute); Text("Balanced", Modifier.weight(1f), color = Mute, textAlign = TextAlign.Center); Text("Higher Quality", Modifier.weight(1f), color = Mute, textAlign = TextAlign.End) }
+            SwitchRow("Keep text readable", "Never below a minimum quality – already-small videos may come out bigger than the %", s.readable) { v -> vm.edit { it.copy(readable = v) } }
         }
         "bitrate" -> {
             SectionTitle("Video bitrate", trailing = if (s.customKbps >= 1000) "%.1f Mbps".format(s.customKbps / 1000.0) else "${s.customKbps} kbps")

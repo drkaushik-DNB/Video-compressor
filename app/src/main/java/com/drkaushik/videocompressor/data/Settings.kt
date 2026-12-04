@@ -26,7 +26,8 @@ data class CompressionSettings(
     val audioKbps: Int = 128,            // 0 = keep original audio
     val sampleRate: Int = 0,             // 0 = original
     val channels: Int = 0,               // 0 = original, 1 mono, 2 stereo
-    val volume: Int = 100                // %
+    val volume: Int = 100,               // %
+    val readable: Boolean = false        // size mode: never go below a minimum quality (text stays readable)
 ) {
     fun toJson(): String = JSONObject().apply {
         put("presetName", presetName); put("codec", codec); put("encoder", encoder); put("bitrateMode", bitrateMode)
@@ -34,7 +35,7 @@ data class CompressionSettings(
         put("customKbps", customKbps); put("res", res); put("customW", customW); put("customH", customH)
         put("keepAspect", keepAspect); put("noUpscale", noUpscale); put("fps", fps); put("keyframeSec", keyframeSec)
         put("hdr", hdr); put("removeAudio", removeAudio); put("audioKbps", audioKbps); put("sampleRate", sampleRate)
-        put("channels", channels); put("volume", volume)
+        put("channels", channels); put("volume", volume); put("readable", readable)
     }.toString()
 
     companion object {
@@ -65,7 +66,8 @@ data class CompressionSettings(
                     audioKbps = j.optInt("audioKbps", d.audioKbps),
                     sampleRate = j.optInt("sampleRate", d.sampleRate),
                     channels = j.optInt("channels", d.channels),
-                    volume = j.optInt("volume", d.volume)
+                    volume = j.optInt("volume", d.volume),
+                    readable = j.optBoolean("readable", d.readable)
                 )
             } catch (e: Exception) { d }
         }
@@ -75,8 +77,8 @@ data class CompressionSettings(
             val c = if (hasHevc) "hevc" else "avc"
             return listOf(
                 CompressionSettings(presetName = "Smart auto", codec = c, encoder = "hw", rateControl = "smart", res = "720", audioKbps = 96),
-                CompressionSettings(presetName = "Lecture / slides 720p", codec = c, encoder = "hw", rateControl = "size", targetPercent = 25, targetMB = 0, res = "720", fps = 15, keyframeSec = 10, audioKbps = 64, channels = 1),
-                CompressionSettings(presetName = "Lecture / slides 480p", codec = c, encoder = "hw", rateControl = "size", targetPercent = 12, targetMB = 0, res = "480", fps = 15, keyframeSec = 10, audioKbps = 64, channels = 1),
+                CompressionSettings(presetName = "Lecture / slides 720p", codec = c, encoder = "hw", rateControl = "size", targetPercent = 25, targetMB = 0, res = "720", fps = 15, keyframeSec = 10, audioKbps = 64, channels = 1, readable = true),
+                CompressionSettings(presetName = "Lecture / slides 480p", codec = c, encoder = "hw", rateControl = "size", targetPercent = 12, targetMB = 0, res = "480", fps = 15, keyframeSec = 10, audioKbps = 64, channels = 1, readable = true),
                 CompressionSettings(presetName = "Maximum saving", codec = c, rateControl = "quality", quality = 35, res = "720", audioKbps = 96),
                 CompressionSettings(presetName = "Balanced", codec = c, rateControl = "quality", quality = 55, res = "1080", audioKbps = 128),
                 CompressionSettings(presetName = "Fastest", codec = "avc", encoder = "hw", rateControl = "quality", quality = 45, res = "720", audioKbps = 96),
