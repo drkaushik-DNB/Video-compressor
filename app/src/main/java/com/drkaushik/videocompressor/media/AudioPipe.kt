@@ -24,7 +24,7 @@ import java.nio.ByteOrder
  * in sync and the freeze cannot happen. The final file is put together by [mux].
  */
 object AudioPipe {
-    private const val TIMEOUT_US = 10_000L
+    private const val TIMEOUT_US = 0L   // never block: waiting here made long audio very slow
 
     private fun open(ctx: Context, src: Uri): MediaExtractor = MediaExtractor().apply { setDataSource(ctx, src, null) }
 
@@ -44,7 +44,7 @@ object AudioPipe {
     } catch (_: Exception) { 0L }
 
     /** Copies the original audio unchanged (timestamps kept). */
-    fun copy(ctx: Context, src: Uri, out: File, clipMs: Long, stop: () -> Boolean): Boolean {
+    fun copy(ctx: Context, src: Uri, out: File, clipMs: Long, stop: () -> Boolean, onProgress: (Int) -> Unit = {}): Boolean {
         val base = videoStartUs(ctx, src)
         val ex = open(ctx, src)
         var mux: MediaMuxer? = null
@@ -79,7 +79,7 @@ object AudioPipe {
      * Re-encodes the audio to AAC with the chosen bitrate, channels, sample rate and volume,
      * keeping real timestamps (gaps → silence). Returns false if anything goes wrong.
      */
-    fun encode(ctx: Context, src: Uri, s: CompressionSettings, bitrate: Int, durMs: Long, out: File, clipMs: Long, stop: () -> Boolean): Boolean {
+    fun encode(ctx: Context, src: Uri, s: CompressionSettings, bitrate: Int, durMs: Long, out: File, clipMs: Long, stop: () -> Boolean, onProgress: (Int) -> Unit = {}): Boolean {
         val base = videoStartUs(ctx, src)
         val endUs = (if (clipMs > 0) clipMs else durMs) * 1000L   // 0 = unknown length
         val ex = open(ctx, src)
@@ -190,6 +190,7 @@ object AudioPipe {
                         if (info.size > 0) {
                             val b = dec.getOutputBuffer(o)!!.apply { position(info.offset); limit(info.offset + info.size) }
                             appendPcm(b.slice(), info.presentationTimeUs)
+                            if (endUs > 0) onProgress(((info.presentationTimeUs - base) * 100 / endUs).toInt().coerceIn(0, 100))
                         }
                         dec.releaseOutputBuffer(o, false)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) decDone = true
@@ -223,7 +224,7 @@ object AudioPipe {
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) encDone = true
                     did = true
                 }
-                if (did) idle = 0 else if (++idle > 6000) return false   // ~60 s without any progress
+                if (did) idle = 0 else { Thread.sleep(2); if (++idle > 30_000) return false }   // ~60 s without any progress
             }
             if (muxTrack < 0) return false
             mux.stop()

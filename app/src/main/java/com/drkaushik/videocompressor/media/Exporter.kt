@@ -212,13 +212,18 @@ object Exporter {
         try {
             return coroutineScope {
                 val stopAudio = java.util.concurrent.atomic.AtomicBoolean(false)
+                // Shown progress = the slower of video and audio, so the bar never waits at the end.
+                val vP = java.util.concurrent.atomic.AtomicInteger(0); val aP = java.util.concurrent.atomic.AtomicInteger(0)
+                fun show() = onProgress(minOf(vP.get(), aP.get()) * 98 / 100)
                 val audio = async(Dispatchers.IO) {
                     val stop = { stopAudio.get() || h.stoppedReason != null }
-                    val ok = if (plan.audioPassthrough) AudioPipe.copy(ctx, src, aTmp, clipMs, stop)
-                             else AudioPipe.encode(ctx, src, s, plan.audioBps, plan.durMs, aTmp, clipMs, stop)
-                    ok || (!stop() && AudioPipe.copy(ctx, src, aTmp, clipMs, stop))   // fallback: original audio
+                    val ap: (Int) -> Unit = { aP.accumulateAndGet(it) { a, b -> maxOf(a, b) } }
+                    val ok = if (plan.audioPassthrough) AudioPipe.copy(ctx, src, aTmp, clipMs, stop, ap)
+                             else AudioPipe.encode(ctx, src, s, plan.audioBps, plan.durMs, aTmp, clipMs, stop, ap)
+                    val r = ok || (!stop() && AudioPipe.copy(ctx, src, aTmp, clipMs, stop, ap))   // fallback: original audio
+                    aP.set(100); show(); r
                 }
-                val r = export(ctx, src, plan, s.copy(removeAudio = true), vTmp, h, clipMs, bFrames, parallel) { onProgress(it * 98 / 100) }
+                val r = export(ctx, src, plan, s.copy(removeAudio = true), vTmp, h, clipMs, bFrames, parallel) { vP.set(it); show() }
                 if (r !is ExportOutcome.Ok) { stopAudio.set(true); audio.await(); return@coroutineScope r }
                 if (!audio.await()) {
                     // Audio couldn't be made separately – use the single-pass path instead.
