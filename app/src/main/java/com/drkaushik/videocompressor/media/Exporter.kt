@@ -122,8 +122,8 @@ object Exporter {
             .setBitrateMode(if (s.bitrateMode == "cbr") MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR else MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
         if (s.keyframeSec > 0) vset.setiFrameIntervalSeconds(s.keyframeSec.toFloat())
         if (bFrames) bFramesSupported = trySetBFrames(vset)
-        // priority 1 = background job; a high but finite operating rate avoids two "as fast as possible" jobs overloading the encoder
-        if (parallel > 1) try { vset.setEncoderPerformanceParameters(240, 1) } catch (_: Throwable) {}
+        // Encoder speed: leave Media3's default (run the encoder at full clock speed). The old 240 fps cap
+        // was only there to work around the audio freeze, which is now fixed at its source.
         val enc = DefaultEncoderFactory.Builder(ctx)
             .setVideoEncoderSelector(selector(s.encoder))
             .setRequestedVideoEncoderSettings(vset.build())
@@ -149,6 +149,11 @@ object Exporter {
                             .setVideoMimeType(when (s.codec) { "hevc" -> MimeTypes.VIDEO_H265; "av1" -> MimeTypes.VIDEO_AV1; else -> MimeTypes.VIDEO_H264 })
                             .setAudioMimeType(MimeTypes.AUDIO_AAC)
                             .setEncoderFactory(enc.build())
+                            // Ask the hardware decoder to run at full speed too (off by default in Media3).
+                            .setAssetLoaderFactory(androidx.media3.transformer.DefaultAssetLoaderFactory(ctx,
+                                androidx.media3.transformer.DefaultDecoderFactory.Builder(ctx)
+                                    .setShouldConfigureOperatingRate(true).setEnableDecoderFallback(true).build(),
+                                androidx.media3.common.util.Clock.DEFAULT, null as android.media.metrics.LogSessionId?))
                             // our own stall watchdog handles real freezes; the engine's 10 s limit is too strict when several videos run at once
                             .setMaxDelayBetweenMuxerSamplesMs(androidx.media3.common.C.TIME_UNSET)
                             .addListener(object : Transformer.Listener {
