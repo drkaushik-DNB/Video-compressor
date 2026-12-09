@@ -55,6 +55,8 @@ object Engine {
     val note = MutableStateFlow<String?>(null)
     /** How many videos may run at once right now (lowered automatically after a stall). */
     val parallel = MutableStateFlow(1)
+    /** "Resume now" on the heat wait: heat protection is ignored until this time. */
+    @Volatile var ignoreHeatUntil = 0L
     /** True while a video that got stuck alongside others is re-running on its own. */
     @Volatile var solo = false
     internal val exports = ConcurrentHashMap<Long, RunningExport>()
@@ -234,7 +236,7 @@ class ProcessingService : Service() {
             val reason = blockReason() ?: run { Engine.waiting.value = null; return true }
             Engine.waiting.value = reason
             notify(reason, 0, indeterminate = true, force = true)
-            delay(15_000)
+            repeat(15) { if (Engine.paused.value || System.currentTimeMillis() < Engine.ignoreHeatUntil) return@repeat; delay(1_000) }
         }
         return false
     }
@@ -246,9 +248,13 @@ class ProcessingService : Service() {
         val charging = (b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
         if (p.requireCharging && !charging) return "Waiting for the charger to be connected"
         if (p.batteryPause > 0 && level < p.batteryPause && !charging) return "Battery below ${p.batteryPause}% – waiting for the charger"
-        if (p.thermal) {
+        if (p.thermal && System.currentTimeMillis() > Engine.ignoreHeatUntil) {
             val st = try { (getSystemService(POWER_SERVICE) as PowerManager).currentThermalStatus } catch (_: Exception) { 0 }
-            if (st >= PowerManager.THERMAL_STATUS_SEVERE) return "Phone is too hot – waiting for it to cool down"
+            val tempC = (b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
+            // Android's heat level can stay "severe" long after the phone has cooled, so a cool battery also counts.
+            val cool = tempC in 1.0..38.0
+            if (st >= PowerManager.THERMAL_STATUS_SEVERE && !cool)
+                return "Phone is too hot" + (if (tempC > 1) " (%.1f °C)".format(tempC) else "") + " – waiting for it to cool down, checked every 15 s"
         }
         return null
     }

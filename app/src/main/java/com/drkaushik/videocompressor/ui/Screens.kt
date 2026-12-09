@@ -274,6 +274,8 @@ fun QueueScreen(vm: AppViewModel) {
                                 MiniStat("Speed", bt.speed?.let { "%.1f× real time".format(it) } ?: "—", Modifier.weight(1f))
                             }
                             if (waiting != null) Text(waiting!!, color = Red, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                            if (waiting?.startsWith("Phone is too hot") == true)
+                                TextButton(onClick = { Engine.ignoreHeatUntil = System.currentTimeMillis() + 30 * 60_000L }) { Text("Resume now (ignore heat for 30 min)") }
                         }
                         note?.let { Text(it, color = Color(0xFFB26A00), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
                         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
