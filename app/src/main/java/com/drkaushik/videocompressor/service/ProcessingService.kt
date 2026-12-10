@@ -335,7 +335,7 @@ class ProcessingService : Service() {
         Engine.exports.remove(job.id)
         Engine.live.value = Engine.live.value - job.id
         val now = System.currentTimeMillis()
-        if (result is ExportOutcome.Ok && (note == null || note.startsWith("Low-bitrate")) && prefs.concurrency == 1) com.drkaushik.videocompressor.media.SpeedModel.learn(this, s, info, plan, now - t0)
+        if (result is ExportOutcome.Ok && (note == null || note.startsWith("Low-bitrate")) ) com.drkaushik.videocompressor.media.SpeedModel.learn(this, s, info, plan, now - t0, maxOf(1, Engine.exports.size + 1))
         when (result) {
             is ExportOutcome.Ok -> {
                 val bad = Output.validate(tmp, info.durMs)

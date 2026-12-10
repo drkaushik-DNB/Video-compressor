@@ -13,7 +13,7 @@ object SpeedModel {
         s.encoder == "sw" && s.codec == "av1" -> 4e6
         s.encoder == "sw" -> 15e6
         s.codec == "av1" -> 6e6       // no hardware AV1 encoder on most phones
-        else -> 180e6                 // hardware H.264 / H.265, pixel-frames per second
+        else -> 80e6                  // hardware H.264 / H.265, pixel-frames per second (measured on a OnePlus 12 with the full pipeline)
     }
 
     fun work(v: VideoInfo, p: Plan): Double {
@@ -31,9 +31,12 @@ object SpeedModel {
     fun seconds(ctx: Context, v: VideoInfo, p: Plan, s: CompressionSettings): Double = work(v, p) / rate(ctx, s).first
 
     /** Learn from a finished compression (keeps a running average so one odd video doesn't swing it). */
-    fun learn(ctx: Context, s: CompressionSettings, v: VideoInfo, p: Plan, wallMs: Long) {
+    fun learn(ctx: Context, s: CompressionSettings, v: VideoInfo, p: Plan, wallMs: Long, parallel: Int = 1) {
         if (wallMs < 3000 || v.durMs <= 0) return
-        val measured = work(v, p) / (wallMs / 1000.0)
+        // With N videos at once each one runs slower; convert back to the speed of one video alone
+        // (the estimate assumes N at once gives 1 + 0.6·(N−1) times the speed of one).
+        val n = parallel.coerceAtLeast(1)
+        val measured = work(v, p) / (wallMs / 1000.0) * n / (1 + 0.6 * (n - 1))
         val sp = ctx.getSharedPreferences("vc", Context.MODE_PRIVATE)
         val old = sp.getFloat(key(s), 0f).toDouble()
         val next = if (old > 0) old * 0.6 + measured * 0.4 else measured
