@@ -8,17 +8,19 @@ import com.drkaushik.videocompressor.data.CompressionSettings
  * Starts from a rough guess per encoder type and learns the real speed of this phone from every finished video.
  */
 object SpeedModel {
-    private fun key(s: CompressionSettings) = "speed_${s.codec}_${if (s.encoder == "sw") "sw" else "hw"}"
+    private fun key(s: CompressionSettings) = "speed2_${s.codec}_${if (s.encoder == "sw") "sw" else "hw"}"
     private fun defaultRate(s: CompressionSettings): Double = when {
         s.encoder == "sw" && s.codec == "av1" -> 4e6
         s.encoder == "sw" -> 15e6
         s.codec == "av1" -> 6e6       // no hardware AV1 encoder on most phones
-        else -> 70e6                  // hardware H.264 / H.265, pixel-frames per second (measured on a OnePlus 12 with the full pipeline)
+        else -> 210e6                 // hardware H.264 / H.265, pixel-frames per second (measured on a OnePlus 12 with the full pipeline)
     }
 
     fun work(v: VideoInfo, p: Plan): Double {
         val durS = v.durMs / 1000.0
-        return p.w.toDouble() * p.h * p.fps * durS + 0.5 * v.w.toDouble() * v.h * v.fps * durS
+        // Measured on a OnePlus 12 (12.7 min 720p25 lecture: 720p out in 4:39, 480p out in 3:53):
+        // reading/decoding the original costs ~2.4× as much as encoding the output, per pixel.
+        return p.w.toDouble() * p.h * p.fps * durS + 2.4 * v.w.toDouble() * v.h * v.fps * durS
     }
 
     fun rate(ctx: Context, s: CompressionSettings): Pair<Double, Boolean> {
