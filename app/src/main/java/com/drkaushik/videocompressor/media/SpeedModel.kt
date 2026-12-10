@@ -13,7 +13,7 @@ object SpeedModel {
         s.encoder == "sw" && s.codec == "av1" -> 4e6
         s.encoder == "sw" -> 15e6
         s.codec == "av1" -> 6e6       // no hardware AV1 encoder on most phones
-        else -> 80e6                  // hardware H.264 / H.265, pixel-frames per second (measured on a OnePlus 12 with the full pipeline)
+        else -> 45e6                  // hardware H.264 / H.265, pixel-frames per second (measured on a OnePlus 12 with the full pipeline)
     }
 
     fun work(v: VideoInfo, p: Plan): Double {
