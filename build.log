@@ -1,0 +1,183 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.10.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:generateDebugResValues
+> Task :app:checkDebugAarMetadata
+> Task :app:mapDebugSourceSetPaths
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:mergeDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:parseDebugLocalResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:javaPreCompileDebug
+> Task :app:mergeDebugShaders
+> Task :app:compileDebugShaders NO-SOURCE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:mergeDebugAssets
+> Task :app:processDebugManifestForPackage
+> Task :app:compressDebugAssets
+> Task :app:desugarDebugFileDependencies
+> Task :app:mergeDebugJniLibFolders
+> Task :app:checkDebugDuplicateClasses
+> Task :app:mergeDebugNativeLibs
+> Task :app:mergeLibDexDebug
+
+> Task :app:stripDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so.
+
+> Task :app:processDebugResources
+> Task :app:validateSigningDebug
+> Task :app:writeDebugAppMetadata
+> Task :app:writeDebugSigningConfigVersions
+> Task :app:mergeExtDexDebug
+> Task :app:kspDebugKotlin
+
+> Task :app:compileDebugKotlin
+w: file:///home/runner/work/Video-compressor/Video-compressor/app/src/main/java/com/drkaushik/videocompressor/media/Exporter.kt:85:64 'static fun create(p0: Int, p1: Int): ChannelMixingMatrix' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Video-compressor/Video-compressor/app/src/main/java/com/drkaushik/videocompressor/media/Exporter.kt:116:71 'constructor(vararg p0: EditedMediaItem): EditedMediaItemSequence.Builder' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Video-compressor/Video-compressor/app/src/main/java/com/drkaushik/videocompressor/ui/HomeScreen.kt:99:43 'val Icons.Outlined.PlaylistPlay: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Outlined.PlaylistPlay.
+w: file:///home/runner/work/Video-compressor/Video-compressor/app/src/main/java/com/drkaushik/videocompressor/ui/Screens.kt:148:81 'val Icons.Outlined.Sort: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Outlined.Sort.
+
+> Task :app:compileDebugJavaWithJavac
+> Task :app:dexBuilderDebug
+> Task :app:mergeDebugGlobalSynthetics
+> Task :app:processDebugJavaRes
+> Task :app:mergeProjectDexDebug
+> Task :app:mergeDebugJavaResource
+> Task :app:packageDebug
+> Task :app:createDebugApkListingFileRedirect
+> Task :app:assembleDebug
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1796916545708.json
+
+BUILD SUCCESSFUL in 1m 14s
+37 actionable tasks: 37 executed
+                  E: data (line=51)
+                    A: http://schemas.android.com/apk/res/android:mimeType(0x01010026)="video/*" (Raw: "video/*")
+          E: service (line=55)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.drkaushik.videocompressor.service.ProcessingService" (Raw: "com.drkaushik.videocompressor.service.ProcessingService")
+            A: http://schemas.android.com/apk/res/android:exported(0x01010010)=false
+            A: http://schemas.android.com/apk/res/android:foregroundServiceType(0x01010599)=0x00002001
+          E: provider (line=60)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="androidx.startup.InitializationProvider" (Raw: "androidx.startup.InitializationProvider")
+            A: http://schemas.android.com/apk/res/android:exported(0x01010010)=false
+            A: http://schemas.android.com/apk/res/android:authorities(0x01010018)="com.drkaushik.videocompressor.androidx-startup" (Raw: "com.drkaushik.videocompressor.androidx-startup")
+              E: meta-data (line=64)
+--
+                A: http://schemas.android.com/apk/res/android:name(0x01010003)="androidx.profileinstaller.ProfileInstallerInitializer" (Raw: "androidx.profileinstaller.ProfileInstallerInitializer")
+                A: http://schemas.android.com/apk/res/android:value(0x01010024)="androidx.startup" (Raw: "androidx.startup")
+          E: service (line=75)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="androidx.room.MultiInstanceInvalidationService" (Raw: "androidx.room.MultiInstanceInvalidationService")
+            A: http://schemas.android.com/apk/res/android:exported(0x01010010)=false
+            A: http://schemas.android.com/apk/res/android:directBootAware(0x01010505)=true
+          E: receiver (line=80)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="androidx.profileinstaller.ProfileInstallReceiver" (Raw: "androidx.profileinstaller.ProfileInstallReceiver")
+            A: http://schemas.android.com/apk/res/android:permission(0x01010006)="android.permission.DUMP" (Raw: "android.permission.DUMP")
+            A: http://schemas.android.com/apk/res/android:enabled(0x0101000e)=true
+            A: http://schemas.android.com/apk/res/android:exported(0x01010010)=true
+AAR: /home/runner/.gradle/caches/modules-2/files-2.1/androidx.media3/media3-transformer/1.9.0/daa8de4b18b88328c03b7b37f4b9c0bda89ba45f/media3-transformer-1.9.0.aar
+/home/runner/.gradle/caches/modules-2/files-2.1/androidx.media3/media3-transformer/1.9.0/daa8de4b18b88328c03b7b37f4b9c0bda89ba45f/media3-transformer-1.9.0.aar
+Compiled from "EditedMediaItemSequence.java"
+public final class androidx.media3.transformer.EditedMediaItemSequence$Builder {
+  public androidx.media3.transformer.EditedMediaItemSequence$Builder(java.util.Set<java.lang.Integer>);
+  public androidx.media3.transformer.EditedMediaItemSequence$Builder(androidx.media3.transformer.EditedMediaItem...);
+  public androidx.media3.transformer.EditedMediaItemSequence$Builder(java.util.List<androidx.media3.transformer.EditedMediaItem>);
+  public androidx.media3.transformer.EditedMediaItemSequence$Builder addItem(androidx.media3.transformer.EditedMediaItem);
+  public androidx.media3.transformer.EditedMediaItemSequence$Builder addItems(androidx.media3.transformer.EditedMediaItem...);
+  public androidx.media3.transformer.EditedMediaItemSequence$Builder addItems(java.util.List<androidx.media3.transformer.EditedMediaItem>);
+  public androidx.media3.transformer.EditedMediaItemSequence$Builder addGap(long);
+  public androidx.media3.transformer.EditedMediaItemSequence$Builder setIsLooping(boolean);
+  public androidx.media3.transformer.EditedMediaItemSequence$Builder experimentalSetForceAudioTrack(boolean);
+  public androidx.media3.transformer.EditedMediaItemSequence$Builder experimentalSetForceVideoTrack(boolean);
+  public androidx.media3.transformer.EditedMediaItemSequence build();
+  androidx.media3.transformer.EditedMediaItemSequence$Builder(androidx.media3.transformer.EditedMediaItemSequence, androidx.media3.transformer.EditedMediaItemSequence$1);
+  static com.google.common.collect.ImmutableList$Builder access$300(androidx.media3.transformer.EditedMediaItemSequence$Builder);
+  static com.google.common.collect.ImmutableSet access$400(androidx.media3.transformer.EditedMediaItemSequence$Builder);
+  static boolean access$500(androidx.media3.transformer.EditedMediaItemSequence$Builder);
+}
+Compiled from "EditedMediaItemSequence.java"
+public final class androidx.media3.transformer.EditedMediaItemSequence {
+  public final com.google.common.collect.ImmutableList<androidx.media3.transformer.EditedMediaItem> editedMediaItems;
+  public final com.google.common.collect.ImmutableSet<java.lang.Integer> trackTypes;
+  public final boolean isLooping;
+  public final boolean forceAudioTrack;
+  public final boolean forceVideoTrack;
+  public static androidx.media3.transformer.EditedMediaItemSequence withAudioFrom(java.util.List<androidx.media3.transformer.EditedMediaItem>);
+  public static androidx.media3.transformer.EditedMediaItemSequence withVideoFrom(java.util.List<androidx.media3.transformer.EditedMediaItem>);
+  public static androidx.media3.transformer.EditedMediaItemSequence withAudioAndVideoFrom(java.util.List<androidx.media3.transformer.EditedMediaItem>);
+  public androidx.media3.transformer.EditedMediaItemSequence$Builder buildUpon();
+  static int getEditedMediaItemIndex(androidx.media3.transformer.EditedMediaItemSequence, int);
+  static androidx.media3.transformer.EditedMediaItem getEditedMediaItem(androidx.media3.transformer.EditedMediaItemSequence, int);
+  org.json.JSONObject toJsonObject();
+  public java.lang.String toString();
+  boolean hasGaps();
+  androidx.media3.transformer.EditedMediaItemSequence copyWithEditedMediaItems(java.util.List<androidx.media3.transformer.EditedMediaItem>);
+  static com.google.common.collect.ImmutableSet access$000();
+  androidx.media3.transformer.EditedMediaItemSequence(androidx.media3.transformer.EditedMediaItemSequence$Builder, androidx.media3.transformer.EditedMediaItemSequence$1);
+  static {};
+}
+Compiled from "VideoEncoderSettings.java"
+public final class androidx.media3.transformer.VideoEncoderSettings$Builder {
+  public androidx.media3.transformer.VideoEncoderSettings$Builder();
+  public androidx.media3.transformer.VideoEncoderSettings$Builder setBitrate(int);
+  public androidx.media3.transformer.VideoEncoderSettings$Builder setBitrateMode(int);
+  public androidx.media3.transformer.VideoEncoderSettings$Builder setEncodingProfileLevel(int, int);
+  public androidx.media3.transformer.VideoEncoderSettings$Builder setiFrameIntervalSeconds(float);
+  public androidx.media3.transformer.VideoEncoderSettings$Builder setEncoderPerformanceParameters(int, int);
+  public androidx.media3.transformer.VideoEncoderSettings$Builder setRepeatPreviousFrameIntervalUs(long);
+  public androidx.media3.transformer.VideoEncoderSettings$Builder setMaxBFrames(int);
+  public androidx.media3.transformer.VideoEncoderSettings$Builder setTemporalLayers(int, int);
+  public androidx.media3.transformer.VideoEncoderSettings build();
+  androidx.media3.transformer.VideoEncoderSettings$Builder(androidx.media3.transformer.VideoEncoderSettings, androidx.media3.transformer.VideoEncoderSettings$1);
+}
+Compiled from "DefaultEncoderFactory.java"
+public final class androidx.media3.transformer.DefaultEncoderFactory$Builder {
+  public androidx.media3.transformer.DefaultEncoderFactory$Builder(android.content.Context);
+  public androidx.media3.transformer.DefaultEncoderFactory$Builder setVideoEncoderSelector(androidx.media3.transformer.EncoderSelector);
+  public androidx.media3.transformer.DefaultEncoderFactory$Builder setRequestedVideoEncoderSettings(androidx.media3.transformer.VideoEncoderSettings);
+  public androidx.media3.transformer.DefaultEncoderFactory$Builder setRequestedAudioEncoderSettings(androidx.media3.transformer.AudioEncoderSettings);
+  public androidx.media3.transformer.DefaultEncoderFactory$Builder setEnableFallback(boolean);
+  public androidx.media3.transformer.DefaultEncoderFactory$Builder setEnableCodecDbLite(boolean);
+  public androidx.media3.transformer.DefaultEncoderFactory$Builder setCodecPriority(int);
+  public androidx.media3.transformer.DefaultEncoderFactory build();
+  static android.content.Context access$100(androidx.media3.transformer.DefaultEncoderFactory$Builder);
+  static androidx.media3.transformer.EncoderSelector access$200(androidx.media3.transformer.DefaultEncoderFactory$Builder);
+  static androidx.media3.transformer.VideoEncoderSettings access$300(androidx.media3.transformer.DefaultEncoderFactory$Builder);
+  static androidx.media3.transformer.AudioEncoderSettings access$400(androidx.media3.transformer.DefaultEncoderFactory$Builder);
+  static boolean access$500(androidx.media3.transformer.DefaultEncoderFactory$Builder);
+  static boolean access$600(androidx.media3.transformer.DefaultEncoderFactory$Builder);
+  static int access$700(androidx.media3.transformer.DefaultEncoderFactory$Builder);
+}
+Compiled from "Transformer.java"
+public final class androidx.media3.transformer.Transformer$Builder {
+  public androidx.media3.transformer.Transformer$Builder(android.content.Context);
+  public androidx.media3.transformer.Transformer$Builder setAudioMimeType(java.lang.String);
+  public androidx.media3.transformer.Transformer$Builder setVideoMimeType(java.lang.String);
+  public androidx.media3.transformer.Transformer$Builder experimentalSetTrimOptimizationEnabled(boolean);
+  public androidx.media3.transformer.Transformer$Builder experimentalSetMp4EditListTrimEnabled(boolean);
+  public androidx.media3.transformer.Transformer$Builder setPortraitEncodingEnabled(boolean);
+  public androidx.media3.transformer.Transformer$Builder experimentalSetMaxFramesInEncoder(int);
+  public androidx.media3.transformer.Transformer$Builder setEnsureFileStartsOnVideoFrameEnabled(boolean);
+  public androidx.media3.transformer.Transformer$Builder setMaxDelayBetweenMuxerSamplesMs(long);
+  public androidx.media3.transformer.Transformer$Builder addListener(androidx.media3.transformer.Transformer$Listener);
+  public androidx.media3.transformer.Transformer$Builder removeListener(androidx.media3.transformer.Transformer$Listener);
+  public androidx.media3.transformer.Transformer$Builder removeAllListeners();
+  public androidx.media3.transformer.Transformer$Builder setAssetLoaderFactory(androidx.media3.transformer.AssetLoader$Factory);
+  public androidx.media3.transformer.Transformer$Builder setAudioMixerFactory(androidx.media3.transformer.AudioMixer$Factory);
+  public androidx.media3.transformer.Transformer$Builder setVideoFrameProcessorFactory(androidx.media3.common.VideoFrameProcessor$Factory);
+  public androidx.media3.transformer.Transformer$Builder setEncoderFactory(androidx.media3.transformer.Codec$EncoderFactory);
+  public androidx.media3.transformer.Transformer$Builder setMuxerFactory(androidx.media3.muxer.Muxer$Factory);
+  public androidx.media3.transformer.Transformer$Builder setLooper(android.os.Looper);
+  public androidx.media3.transformer.Transformer$Builder setDebugViewProvider(androidx.media3.common.DebugViewProvider);
+  public androidx.media3.transformer.Transformer$Builder setClock(androidx.media3.common.util.Clock);
+  androidx.media3.transformer.Transformer$Builder setMetricsReporterFactory(androidx.media3.transformer.EditingMetricsCollector$MetricsReporter$Factory);
+  public androidx.media3.transformer.Transformer$Builder setUsePlatformDiagnostics(boolean);
+  public androidx.media3.transformer.Transformer build();
+  androidx.media3.transformer.Transformer$Builder(androidx.media3.transformer.Transformer, androidx.media3.transformer.Transformer$1);
+  static {};
+}
